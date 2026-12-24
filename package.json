@@ -1,0 +1,38 @@
+{
+  "name": "ink-options",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test 'engine/test/*.test.ts' 'server/test/*.test.ts'",
+    "test:contracts": "cd contracts && forge test",
+    "fetch": "node engine/src/fetch.ts",
+    "backtest": "node engine/src/backtest.ts",
+    "typecheck": "tsc && tsc -p web",
+    "build": "vite build web",
+    "wallet": "node server/src/wallet.ts",
+    "deploy": "set -a && . ./.env && set +a && cd contracts && forge script script/Deploy.s.sol --rpc-url ink_sepolia --broadcast",
+    "fund-hedge": "node --env-file=.env server/src/fund-hedge.ts",
+    "rehearse": "node e2e/rehearsal.ts",
+    "start": "node --env-file=.env server/src/main.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource/shippori-mincho-b1": "^5.3.1",
+    "@fontsource/zen-kaku-gothic-new": "^5.3.2",
+    "@openzeppelin/contracts": "5.6.1",
+    "lightweight-charts": "5.4.0",
+    "preact": "^11.3.0",
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "forge-std": "github:foundry-rs/forge-std#v1.9.7",
+    "playwright-core": "1.58.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}
