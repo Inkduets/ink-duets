@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { Address } from "viem";
+import { encodeFunctionData, type Address } from "viem";
 import { cappedGreeks, YEAR_SECONDS } from "../../engine/src/pricing.ts";
-import { deskAbi, feedAbi, hubAbi, oldDeskAbi } from "./abi.ts";
-import { account, config, hedger, quoter, desk, message, pub, send } from "./chain.ts";
+import { deskAbi, feedAbi, hubAbi, multicallAbi, nadoFeedAbi, oldDeskAbi } from "./abi.ts";
+import { account, config, hedger, quoter, desk, message, MULTICALL, pub, send } from "./chain.ts";
 import { challenges, type Challenge } from "./challenges.ts";
 import * as cfg from "./config.ts";
-import { feedDue, type Feed } from "./feeds.ts";
+import { feedDue, recordDue, type Feed } from "./feeds.ts";
 import { hedgeBehind, hedgeOrder, optionValue, targetPosition, type OpenOption } from "./hedge.ts";
 import * as nado from "./nado.ts";
 import { inForce, phaseOf, priceProof, type Round } from "./rounds.ts";
@@ -109,7 +109,7 @@ export async function init() {
     pub.readContract({ ...challenges, functionName: "marketCount" }),
     pub.readContract({ ...desk, functionName: "quoter" }),
   ]);
-  if (chainId !== cfg.CHAIN_ID) throw new Error("RPC_URL is not Ink Sepolia");
+  if (chainId !== cfg.CHAIN_ID) throw new Error(`RPC_URL is not ${cfg.NETWORK.name}`);
   if (count !== betCount) throw new Error("the two contracts list different markets");
   if (signer !== quoter.address) throw new Error("QUOTER_KEY is not the key this contract accepts prices from");
   status.usd = usd;
@@ -125,6 +125,11 @@ export async function init() {
       };
     }),
   );
+  // A market priced from one product and settled on another would hand the reserve to whoever noticed first.
+  await Promise.all(markets.flatMap((m) => [m.feed, m.betFeed].filter((f) => f.kind === "nado").map(async (f) => {
+    const product = await pub.readContract({ address: f.address, abi: nadoFeedAbi, functionName: "productId" });
+    if (product !== m.productId) throw new Error(`the contract's market ${m.id} follows product ${product} on Nado, not ${m.symbol}`);
+  })));
   if (config.oldDesk) {
     // Old options are paid from the feeds listed here, so both contracts must agree on them.
     const old = { address: config.oldDesk, abi: oldDeskAbi } as const;
@@ -139,17 +144,15 @@ export async function init() {
 }
 
 async function track(address: Address): Promise<Feed> {
-  const hub = await ownHub(address);
-  if (!feeds.has(address)) feeds.set(address, { address, hub, round: 0n, price: 0, at: 0 });
+  if (!feeds.has(address)) {
+    const hub = await pub.readContract({ address, abi: feedAbi, functionName: "hub" }).catch(() => null);
+    const nado = hub ? null : await pub.readContract({ address, abi: nadoFeedAbi, functionName: "nado" }).catch(() => null);
+    feeds.set(address, { address, kind: hub ? "test" : nado ? "nado" : "chainlink", hub: hub && (await owned(hub)) ? hub : null, round: 0n, price: 0, at: 0 });
+  }
   return feeds.get(address)!;
 }
 
-async function ownHub(feed: Address): Promise<Address | null> {
-  const hub = await pub.readContract({ address: feed, abi: feedAbi, functionName: "hub" }).catch(() => null);
-  if (!hub) return null; // a Chainlink feed
-  const owner = await pub.readContract({ address: hub, abi: hubAbi, functionName: "owner" });
-  return owner === account.address ? hub : null;
-}
+const owned = async (hub: Address) => (await pub.readContract({ address: hub, abi: hubAbi, functionName: "owner" })) === account.address;
 
 /** The network's clock and its own price feeds. Payouts depend on this and nothing else. */
 export async function refreshClock() {
@@ -272,6 +275,35 @@ export async function publishTestFeeds(bets: Challenge[]) {
     const args = [mine.map((f) => f.address), mine.map((f) => BigInt(Math.round(f.spot * 1e8)))];
     await send({ address: hub, abi: hubAbi, functionName: "publish", args });
   }
+}
+
+/** Whether the reserve could ever cover the smallest option. Until it can, prices are shown but nothing is sold. */
+export const funded = () => Number(status.freeReserve + status.locked) / 1e6 >= cfg.MIN_BUDGET * (cfg.PAYOUT_MULTIPLE - 1);
+
+/** Copies Nado's prices to the network when something depends on them. Anyone may do this, we just do it first. */
+export async function recordNadoPrices(bets: Challenge[]) {
+  const due = new Set<Address>();
+  for (const m of markets) {
+    if (!m.spotAt) continue;
+    const running = bets.filter((b) => b.marketId === m.id);
+    const ends = {
+      options: allOptions().filter((o) => !o.closed && o.marketId === m.id).map((o) => o.expiry),
+      bets: running.flatMap((b) => (b.status === "live" ? [b.endsAt!] : [])),
+    };
+    const selling = m.open && !status.paused && funded();
+    if (m.feed.kind === "nado" && recordDue(m.feed, m.spot, status.now, selling, ends.options, [])) due.add(m.feed.address);
+    if (m.betFeed.kind === "nado" && recordDue(m.betFeed, m.spot, status.now, false, ends.bets, running)) due.add(m.betFeed.address);
+  }
+  if (!due.size) return;
+  const callData = encodeFunctionData({ abi: nadoFeedAbi, functionName: "record" });
+  const calls = [...due].map((target) => ({ target, allowFailure: true, callData }));
+  const batch = { address: MULTICALL, abi: multicallAbi, functionName: "aggregate3" } as const;
+  // One market that Nado has no price for must not hold up the others, and a copy that would fail is not paid for.
+  const { result } = await pub.simulateContract({ ...batch, args: [calls], account });
+  // None of these may fail: the gas estimate for a call that may is too low, and the copy is then paid for but not made.
+  const good = calls.filter((_, i) => result[i].success).map((c) => ({ ...c, allowFailure: false }));
+  if (good.length) await send({ ...batch, args: [good] });
+  if (good.length < calls.length) throw new Error(`Nado gave no new price for ${calls.length - good.length} of ${calls.length} markets`);
 }
 
 /** Whether the position on Nado is too far from what was sold, counting sales since the last look. */

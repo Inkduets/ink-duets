@@ -1,8 +1,8 @@
 # Ink Duets
 
-Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on the Ink test network. Fake money only for now. The contracts were checked three times by IMD's audit service, which is no promise that nothing is wrong with them.
+Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on Ink. The contracts that hold the money were checked three times by IMD's audit service, which is no promise that nothing is wrong with them. `NadoFeed.sol` is newer and has not been checked by anyone outside.
 
-- `contracts/` sells options, buys them back early, holds the reserve and pays out (`OptionsDesk`), and holds the stakes of bets between two people (`Challenges`). Every option's full payout is set aside when it is sold.
+- `contracts/` sells options, buys them back early, holds the reserve and pays out (`OptionsDesk`), and holds the stakes of bets between two people (`Challenges`). `NadoFeed` copies one market's price from Nado's contract on Ink. Every option's full payout is set aside when it is sold.
 - `server/` signs prices, hedges what was sold on Nado, and settles options and bets when they end.
 - `web/` is the site.
 - `engine/` holds the pricing maths and the replay over past Nado prices.
@@ -21,13 +21,25 @@ pnpm build && pnpm start
 
 Then open http://localhost:8787.
 
+## Run it on Ink mainnet
+
+```sh
+pnpm wallet:mainnet                  # makes four keys: the owner's in ~/.ink-duets-owner, the server's in .env.mainnet
+# send the owner's address a little ETH on Ink
+pnpm deploy:mainnet                  # tries it out, sends nothing
+pnpm deploy:mainnet --broadcast      # real: add the two addresses it prints to .env.mainnet
+pnpm build && pnpm start:mainnet
+```
+
+It opens with an empty reserve: every price is shown, people can bet against each other, and nothing is sold. Buying opens by itself once the options contract holds USDT0 and the hedge account on Nado is funded (`pnpm fund-hedge:mainnet 200` moves dollars from the hedge wallet to Nado). Nado takes no order under $100, so very small sales stay unhedged. The `Dockerfile` runs the server. Give it the lines of `.env.mainnet`, never the owner's key, and never run two servers with the same keys.
+
 To replace the contracts while options are still open, move the old address to `OLD_DESK_ADDRESS` in `.env` before deploying. The server then hedges and pays out both until you remove it. It can look after one replaced contract at a time, of the version before this one.
 
 ## Check it
 
 ```sh
 pnpm test && pnpm typecheck && pnpm test:contracts
-pnpm build && CHROME=/path/to/chromium pnpm rehearse
+pnpm build && CHROME=/path/to/chromium pnpm rehearse   # and rehearse:mainnet, on a copy of the real network
 pnpm run fetch && pnpm backtest BTC
 ```
 
@@ -38,8 +50,12 @@ pnpm run fetch && pnpm backtest BTC
 - A refund always needs proof that no usable price exists. When a bet ran to its end, it is possible from one day after that. From 30 days after the end, a round the feed refuses to show counts as never published.
 - Options on stocks and gold end only between 15:00 and 20:00 UTC, Monday to Friday. Single stocks are not sold across the weeks in which companies report results. `server/src/calendar.ts` holds the holidays and has to be extended before 2028.
 
+- On mainnet the prices are Nado's own oracle prices, which it writes to its contract on Ink. They carry no time, so `NadoFeed.record()` copies them into rounds stamped with the block time. Anyone may call it. The server does so within the last 30 seconds before an option or bet ends, and while options are for sale.
+
 ## Known limits of the contracts
 
+- `NadoFeed` trusts Nado: its contract can be upgraded, and if it kept writing but left one price unchanged, nobody could tell. When Nado stops completely, one more round per market can still carry its last price.
+- If nobody records a price near the end, an option is settled at one up to two hours old. A bet between two people needs one from the last ten minutes, or is refunded.
 - Only list Chainlink's standard proxies for its OCR feeds, never SVR proxies. Feeds that refuse single rounds in the middle of a phase, or use up all their gas when they refuse, could leave a bet that nobody closed for 30 days with two outcomes or with none.
 - The same is true if nine feed contracts in a row were replaced and eight of them never answered.
 - An offer to close an option early names the option by its number. If the network rewrote its last blocks and two purchases swapped places, it could pay the wrong one. Offers last 30 seconds and count against `maxDailyBuyBackLoss`, so keep that limit small.
@@ -52,5 +68,5 @@ pnpm run fetch && pnpm backtest BTC
 - Run the server behind a proxy, with `TRUST_PROXY=1` so that visitors are limited one by one.
 - `RPC_URL` is private to the server. Browsers get `PUBLIC_RPC_URL`.
 - Pass Chainlink's sequencer uptime feed to both contracts, and set each market's sale age just above how often its feed updates.
-- Real price feeds for every market. Only BTC and ETH use Chainlink here; the server writes the rest itself, and the prices for every bet between people, which is only acceptable for testing.
+- Real price feeds for every market. On the test network only BTC and ETH use Chainlink; the server writes the rest itself, and the prices for every bet between people, which is only acceptable for testing.
 - Moving money between the contract and the hedge account is manual.

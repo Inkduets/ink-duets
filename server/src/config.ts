@@ -1,10 +1,15 @@
 import type { REPORTS } from "./calendar.ts";
 import { getAddress, isHex, type Address, type Hex } from "viem";
 
-export const CHAIN_ID = 763373;
+/** Real money. Set NETWORK=mainnet for it. */
+export const REAL = process.env.NETWORK === "mainnet";
+export const NETWORK = REAL
+  ? { id: 57073, name: "Ink", rpc: "https://rpc-gel.inkonchain.com", gateway: "https://gateway.prod.nado.xyz/v1" }
+  : { id: 763373, name: "Ink Sepolia", rpc: "https://rpc-gel-sepolia.inkonchain.com", gateway: "https://gateway.test.nado.xyz/v1" };
+export const CHAIN_ID = NETWORK.id;
 export const PAYOUT_MULTIPLE = 5;
 export const MIN_BUDGET = 10;
-export const MAX_BUDGET = 200;
+export const MAX_BUDGET = REAL ? 50 : 200;
 export const DAYS = [1, 2, 3, 4, 5, 7];
 export const QUOTE_SECONDS = 45;
 /** Refuse to quote when Nado's index and the settlement feed disagree by more than this. */
@@ -21,6 +26,10 @@ export const PUBLISH_SECONDS = 3600;
 /** The same, for a feed that a running bet between two people depends on. */
 export const BET_PUBLISH_GAP = 0.001;
 export const BET_PUBLISH_SECONDS = 120;
+/** Feeds that copy Nado's price cost fees to write, so they may drift further, well inside MAX_FEED_GAP. */
+export const RECORD_GAP = 0.006;
+/** Their price is copied once more this many seconds before an option or a bet ends. */
+export const RECORD_BEFORE_END = 30;
 /** Kept from the model value when a buyer closes early. Covers undoing the hedge and price moves while they confirm. */
 export const CASH_OUT_FEE = 0.03;
 export const CASH_OUT_SECONDS = 30;
@@ -81,7 +90,9 @@ const LISTED: (Omit<MarketConfig, "marketHours" | "reports" | "retired"> & Parti
   { symbol: "SNDK", name: "SanDisk", group: "Stocks", productId: 138, strikeStep: 0.01, markup: 0.35, reports: "most" },
   { symbol: "AVGO", name: "Broadcom", group: "Stocks", productId: 128, strikeStep: 0.01, markup: 0.35, reports: "broadcom" },
 ];
-export const MARKETS: MarketConfig[] = LISTED.map((m) => ({ marketHours: m.group !== "Crypto", reports: "none", retired: false, ...m }));
+export const MARKETS: MarketConfig[] = LISTED.map((m) => ({ marketHours: m.group !== "Crypto", reports: "none" as const, retired: false, ...m }))
+  // The real network never had the retired ones, so its numbers leave them out.
+  .filter((m) => !REAL || !m.retired);
 
 export interface Config {
   rpcUrl: string;
@@ -97,16 +108,15 @@ export interface Config {
   quoterKey: Hex;
   /** Holds the account on Nado. */
   hedgeKey: Hex;
-  /** Orders go here. Test network. */
+  /** Orders go here. */
   gateway: string;
   /** Prices and history are read from here. Public mainnet data. */
   archive: string;
   /** The live order book is read from here. Public mainnet data. */
   bookSource: string;
+  host: string;
   port: number;
 }
-
-const PUBLIC_RPC = "https://rpc-gel-sepolia.inkonchain.com";
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const need = (name: string) => {
@@ -120,18 +130,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     return v;
   };
   const key = secret("OPERATOR_KEY");
+  const quoterKey = secret("QUOTER_KEY", REAL ? undefined : key);
+  const hedgeKey = secret("HEDGE_KEY", REAL ? undefined : key);
+  if (REAL && new Set([key, quoterKey, hedgeKey]).size < 3) throw new Error("with real money the three keys must be different");
   return {
-    rpcUrl: env.RPC_URL || PUBLIC_RPC,
-    publicRpcUrl: env.PUBLIC_RPC_URL || PUBLIC_RPC,
+    rpcUrl: env.RPC_URL || NETWORK.rpc,
+    publicRpcUrl: env.PUBLIC_RPC_URL || NETWORK.rpc,
     desk: getAddress(need("DESK_ADDRESS")),
     challenges: getAddress(need("CHALLENGES_ADDRESS")),
     oldDesk: env.OLD_DESK_ADDRESS ? getAddress(env.OLD_DESK_ADDRESS) : null,
     key,
-    quoterKey: secret("QUOTER_KEY", key),
-    hedgeKey: secret("HEDGE_KEY", key),
-    gateway: env.NADO_GATEWAY || "https://gateway.test.nado.xyz/v1",
+    quoterKey,
+    hedgeKey,
+    gateway: env.NADO_GATEWAY || NETWORK.gateway,
     archive: env.NADO_ARCHIVE || "https://archive.prod.nado.xyz/v1",
     bookSource: env.NADO_BOOK || "https://gateway.prod.nado.xyz/v1",
+    host: env.HOST || "127.0.0.1",
     port: Number(env.PORT || 8787),
   };
 }

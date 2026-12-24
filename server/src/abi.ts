@@ -90,6 +90,15 @@ export const hubAbi = parseAbi([
   "function owner() view returns (address)",
 ]);
 
+/** The feed that copies Nado's price, see NadoFeed.sol. */
+export const nadoFeedAbi = parseAbi(["function nado() view returns (address)", "function productId() view returns (uint32)", "function record() returns (uint80)"]);
+
+export const multicallAbi = parseAbi([
+  "struct Call { address target; bool allowFailure; bytes callData; }",
+  "struct Result { bool success; bytes returnData; }",
+  "function aggregate3(Call[] calls) payable returns (Result[])",
+]);
+
 export const feedAbi = parseAbi([
   "function hub() view returns (address)",
   "function latestRoundData() view returns (uint80, int256, uint256, uint256, uint80)",

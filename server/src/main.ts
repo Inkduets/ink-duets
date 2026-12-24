@@ -2,11 +2,11 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname } from "node:path";
-import { isAddress, type Address } from "viem";
+import { formatEther, isAddress, parseEther, type Address } from "viem";
 import { cappedGreeks, YEAR_SECONDS } from "../../engine/src/pricing.ts";
 import { buyBackTypes, quoteTypes } from "./abi.ts";
 import { expiryFor, reportsBetween } from "./calendar.ts";
-import { config, loop, message, quoter } from "./chain.ts";
+import { account, config, loop, message, pub, quoter } from "./chain.ts";
 import * as bets from "./challenges.ts";
 import * as cfg from "./config.ts";
 import * as desk from "./desk.ts";
@@ -18,7 +18,8 @@ import { chainRows, sellable } from "./strikes.ts";
 /** Longest an option may run in the contract, less a margin. */
 const MAX_RUN = 12 * 86400 - 3600;
 
-const allowUnhedged = process.env.ALLOW_UNHEDGED === "1";
+// With real money only on a private copy of the network, for testing.
+const allowUnhedged = process.env.ALLOW_UNHEDGED === "1" && (!cfg.REAL || new URL(config.rpcUrl).hostname === "127.0.0.1");
 const { markets, status } = desk;
 const domain = { name: "InkOptionsDesk", version: "1", chainId: cfg.CHAIN_ID, verifyingContract: config.desk } as const;
 
@@ -45,8 +46,9 @@ async function quote(params: URLSearchParams) {
   if (status.paused || !m.open) throw new Refused("Sales are paused");
   const wait = desk.notReady(m);
   if (wait) throw new Refused(wait);
-  if (Math.abs(m.feed.price / m.spot - 1) > cfg.MAX_FEED_GAP) throw new Refused("Price sources disagree right now, try again shortly");
-  if (!allowUnhedged && (m.hedgeError || desk.behind(m))) throw new Refused("Sales are paused while the protection on Nado catches up");
+  const funded = desk.funded();
+  if (funded && Math.abs(m.feed.price / m.spot - 1) > cfg.MAX_FEED_GAP) throw new Refused("Price sources disagree right now, try again shortly");
+  if (funded && !allowUnhedged && (m.hedgeError || desk.behind(m))) throw new Refused("Sales are paused while the protection on Nado catches up");
   const expiry = expiryFor(status.now, days, m.marketHours);
   if (!expiry || expiry - status.now > MAX_RUN) throw new Refused("The market is closed around then, pick another length");
   if (reportsBetween(m.reports, status.now, expiry)) throw new Refused(`${m.name} may report results before then, so bets on it are paused`);
@@ -56,8 +58,8 @@ async function quote(params: URLSearchParams) {
   if (strike !== undefined && !sellable(side === "up", strike, view)) throw new Refused("The market has moved away from this strike, pick another one");
 
   const terms = makeTerms({ isCall: side === "up", strike, spot: m.spot, vol: m.vol, budget, expiry, now: status.now, strikeStep: m.strikeStep, markup: m.markup });
-  if (Number(terms.maxPayout - terms.premium) / 1e6 > status.riskLeft) throw new Refused("Today's limit has been reached. Try a smaller amount, or come back later");
-  if (status.freeReserve + terms.premium < terms.maxPayout) throw new Refused("Sold out for now");
+  if (funded && Number(terms.maxPayout - terms.premium) / 1e6 > status.riskLeft) throw new Refused("Today's limit has been reached. Try a smaller amount, or come back later");
+  if (funded && status.freeReserve + terms.premium < terms.maxPayout) throw new Refused("Sold out for now");
   const { breakEven, capPrice, chance, ...rest } = terms;
   const q = {
     buyer: buyer as Address,
@@ -66,15 +68,11 @@ async function quote(params: URLSearchParams) {
     deadline: BigInt(status.now + cfg.QUOTE_SECONDS),
     nonce: BigInt(`0x${randomBytes(16).toString("hex")}`),
   };
-  const signature = await quoter.signTypedData({
-    domain,
-    types: quoteTypes,
-    primaryType: "Quote",
-    message: q,
-  });
+  // Nothing to pay winners with yet. Show what it would cost, but never sign it.
+  const signature = funded ? await quoter.signTypedData({ domain, types: quoteTypes, primaryType: "Quote", message: q }) : null;
   const width = Math.abs(capPrice - Number(rest.strike) / 1e8);
   const greeks = cappedGreeks(side === "up" ? "call" : "put", m.spot, Number(rest.strike) / 1e8, width, (expiry - status.now) / YEAR_SECONDS, m.vol);
-  return { quote: q, signature, spot: m.spot, vol: m.vol, breakEven, capPrice, chance, markup: m.markup, greeks };
+  return { quote: q, signature, closed: funded ? null : "Buying opens once the reserve is funded. Until then you can look around and bet against a friend.", spot: m.spot, vol: m.vol, breakEven, capPrice, chance, markup: m.markup, greeks };
 }
 
 /** Every strike on sale in one market, for each length. */
@@ -145,12 +143,12 @@ function state() {
       spent: options.reduce((a, o) => a + Number(o.premium), 0) / 1e6,
       paidOut: finished.reduce((a, o) => a + (o.payout ?? 0), 0),
     },
-    cashOutStop: cfg.CASH_OUT_STOP, challenges: { address: config.challenges, ...bets.terms },
+    funded: desk.funded(), cashOutStop: cfg.CASH_OUT_STOP, challenges: { address: config.challenges, ...bets.terms },
     markets: markets.filter((m) => m.spot > 0 && !m.retired).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)).map((m) => {
       const recent = m.hourly.filter((c) => c[0] + 3600 > day);
       const before = m.hourly.findLast((c) => c[0] + 3600 <= day)?.[4] ?? recent[0]?.[1] ?? m.spot;
       return {
-        id: m.id, symbol: m.symbol, name: m.name, open: m.open, betsOpen: m.betsOpen, stale: !desk.fresh(m), group: m.group, testFeed: m.feed.hub !== null, spot: m.spot, vol: m.vol,
+        id: m.id, symbol: m.symbol, name: m.name, open: m.open, betsOpen: m.betsOpen, stale: !desk.fresh(m), group: m.group, settledBy: m.feed.kind, spot: m.spot, vol: m.vol,
         change: m.spot / before - 1,
         high: Math.max(m.spot, ...recent.map((c) => c[2])),
         low: Math.min(m.spot, ...recent.map((c) => c[3])),
@@ -237,7 +235,7 @@ const server = createServer(async (req, res) => {
 });
 
 let ready = false;
-server.listen(config.port, "127.0.0.1", () => console.log(`listening on http://localhost:${config.port}`));
+server.listen(config.port, config.host, () => console.log(`${cfg.NETWORK.name}: listening on http://${config.host}:${config.port}`));
 while (!ready) {
   try {
     await desk.init();
@@ -255,7 +253,13 @@ loop("settlement", 5, desk.settleExpired);
 loop("challenges", 3, bets.refresh);
 loop("challenge results", 3, bets.advance);
 loop("test feeds", 3, () => desk.publishTestFeeds(bets.all));
+loop("Nado feeds", 3, () => desk.recordNadoPrices(bets.all));
 loop("prices", 3, desk.refreshPrices, true);
 loop("history", 120, desk.refreshHistory, true);
 loop("funding", 300, desk.refreshFunding, true);
 loop("hedge", 15, desk.hedge);
+loop("network fees", 600, async () => {
+  // Without these nobody is paid, so say it early.
+  const left = await pub.getBalance({ address: account.address });
+  if (left < parseEther("0.0005")) console.error(`network fees: only ${formatEther(left)} ETH left in ${account.address}`);
+}, true);

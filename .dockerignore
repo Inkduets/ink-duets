@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+**/node_modules
+contracts/out
+contracts/cache
+contracts/broadcast
+engine/data
+server/data
+web/dist

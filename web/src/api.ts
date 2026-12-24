@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 export interface Market {
   id: number; open: boolean; betsOpen: boolean; stale: boolean;
-  symbol: string; name: string; group: string; testFeed: boolean; spot: number; vol: number;
+  symbol: string; name: string; group: string; settledBy: "chainlink" | "test" | "nado"; spot: number; vol: number;
   change: number; high: number; low: number; spark: number[];
   /** What a long position on Nado pays per day, as a fraction. */
   funding: number | null;
@@ -11,7 +11,8 @@ export interface Market {
 export interface State {
   now: number; chainId: number; rpcUrl: string; desk: `0x${string}`; usd: `0x${string}`; paused: boolean;
   days: number[]; minBudget: number; maxBudget: number; freeReserve: number; locked: number;
-  cashOutStop: number; challenges: { address: `0x${string}`; minStake: number; maxStake: number; feeBps: number; paused: boolean };
+  /** Whether there is money to pay winners with. Until there is, prices are shown and nothing is sold. */
+  funded: boolean; cashOutStop: number; challenges: { address: `0x${string}`; minStake: number; maxStake: number; feeBps: number; paused: boolean };
   totals: { sold: number; open: number; spent: number; paidOut: number };
   markets: Market[];
 }
@@ -34,7 +35,8 @@ export interface Challenge {
 }
 export interface Quote {
   quote: { isCall: boolean; strike: string; size: string; expiry: string; premium: string; maxPayout: string; [k: string]: unknown };
-  signature: `0x${string}`; spot: number; breakEven: number; capPrice: number; chance: number; markup: number; vol: number; greeks: Greeks;
+  /** Null while nothing is sold, for the reason in `closed`. */
+  signature: `0x${string}` | null; closed: string | null; spot: number; breakEven: number; capPrice: number; chance: number; markup: number; vol: number; greeks: Greeks;
 }
 
 /** [price, size], best first. */

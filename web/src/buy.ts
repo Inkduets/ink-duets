@@ -21,7 +21,7 @@ export function useQuote({ state, market, account, up, days, budget, strike }: W
     up, strike: Number(q.quote.strike) / 1e8, size: Number(q.quote.size) / 1e18, cost: Number(q.quote.premium) / 1e6,
     max: Number(q.quote.maxPayout) / 1e6, breakEven: q.breakEven, capPrice: q.capPrice,
   };
-  return { spend, valid, query, q, option, error: quote.error };
+  return { spend, valid, query, q, option, error: quote.error ?? q?.closed ?? null };
 }
 
 interface Order { state: State; market: Market; account: Account; connect: () => void; bought: () => void; up: boolean; spend: number; valid: boolean; query: string; option: Payoff | null; refused: string | null }
@@ -47,6 +47,7 @@ export function useBuy({ state, market, account, connect, bought, up, spend, val
   };
   const submit = (e: Event) => {
     e.preventDefault();
+    if (!state.funded) return;
     if (!account.address) return connect();
     if (needsMoney) return net.getMoney ? void window.open(net.getMoney, "_blank", "noopener") : void act(account.mint, "You now have $1,000 more of test money.");
     void act(async () => {
@@ -55,8 +56,10 @@ export function useBuy({ state, market, account, connect, bought, up, spend, val
       location.hash = `#/bet/${id}`;
     }, "Bought. It pays out by itself when it ends.");
   };
-  const label = !account.address ? "Connect wallet" : needsMoney ? (net.getMoney ? `Get ${net.dollars}` : "Get $1,000 of test money") : `Buy ${up ? "call" : "put"} for ${usd(valid ? spend : 0, spend % 1 ? 2 : 0)}`;
-  return { submit, label, note, disabled: busy || state.paused || (!!account.address && !needsMoney && (!option || !!refused)) };
+  const label = !state.funded ? "Buying opens soon" : !account.address ? "Connect wallet" : needsMoney ? (net.getMoney ? `Get ${net.dollars}` : "Get $1,000 of test money") : `Buy ${up ? "call" : "put"} for ${usd(valid ? spend : 0, spend % 1 ? 2 : 0)}`;
+  // Said under the button, because the price above it is a real one.
+  const closed = state.funded ? null : { text: refused ?? "Buying opens once the reserve is funded.", bad: false };
+  return { submit, label, note: note ?? closed, disabled: busy || state.paused || !state.funded || (!!account.address && !needsMoney && (!option || !!refused)) };
 }
 
 /** The size of a usual move until an option ends, as a fraction. */

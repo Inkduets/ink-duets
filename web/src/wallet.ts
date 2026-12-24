@@ -148,7 +148,8 @@ export function useAccount(state: State | null) {
     const cost = BigInt(Math.round(budget * 1e6));
     const confirm = await allow(state!.desk, cost, step);
     // Ask again: the price on screen may have expired while the wallet was open.
-    const { quote, signature, breakEven } = await api<Quote>(`quote?${query}&buyer=${address}`);
+    const { quote, signature, closed, breakEven } = await api<Quote>(`quote?${query}&buyer=${address}`);
+    if (!signature) throw new Plain(closed ?? "Nothing is being sold right now.");
     if ((breakEven - shown.breakEven) * (shown.up ? 1 : -1) > 0.005 * shown.breakEven) {
       throw new Plain("The price moved while you were deciding. Check the new numbers and try again.");
     }

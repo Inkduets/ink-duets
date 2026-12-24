@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, defineChain, http, type Abi, type Address } from "viem";
 import { nonceManager, privateKeyToAccount } from "viem/accounts";
 import { deskAbi, settled } from "./abi.ts";
-import { CHAIN_ID, loadConfig } from "./config.ts";
+import { loadConfig, NETWORK } from "./config.ts";
 
 export const config = loadConfig();
 export const account = privateKeyToAccount(config.key, { nonceManager });
@@ -9,12 +9,14 @@ export const account = privateKeyToAccount(config.key, { nonceManager });
 export const quoter = privateKeyToAccount(config.quoterKey);
 /** Owns the account on Nado. */
 export const hedger = privateKeyToAccount(config.hedgeKey);
+/** The same address on every network. */
+export const MULTICALL: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
 const chain = defineChain({
-  id: CHAIN_ID,
-  name: "Ink Sepolia",
+  id: NETWORK.id,
+  name: NETWORK.name,
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: [config.rpcUrl] } },
-  contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
+  contracts: { multicall3: { address: MULTICALL } },
 });
 export const pub = createPublicClient({ chain, transport: http(config.rpcUrl), batch: { multicall: true }, pollingInterval: 1000 });
 const wallet = createWalletClient({ chain, account, transport: http(config.rpcUrl) });

@@ -17,7 +17,12 @@
     "deploy": "set -a && . ./.env && set +a && cd contracts && forge script script/Deploy.s.sol --rpc-url ink_sepolia --broadcast",
     "fund-hedge": "node --env-file=.env server/src/fund-hedge.ts",
     "rehearse": "node e2e/rehearsal.ts",
-    "start": "node --env-file=.env server/src/main.ts"
+    "start": "node --env-file=.env server/src/main.ts",
+    "wallet:mainnet": "NETWORK=mainnet node server/src/wallet.ts",
+    "deploy:mainnet": "node --env-file=.env.mainnet server/src/deploy-ink.ts",
+    "fund-hedge:mainnet": "node --env-file=.env.mainnet server/src/fund-hedge.ts",
+    "rehearse:mainnet": "node e2e/mainnet.ts",
+    "start:mainnet": "node --env-file=.env.mainnet server/src/main.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

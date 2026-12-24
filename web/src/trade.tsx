@@ -148,7 +148,7 @@ function Ticket(t: TicketProps) {
               <div><dt>Volatility used</dt><dd>{(q.vol * 100).toFixed(1)}%</dd></div>
               <div><dt>Our fee, included</dt><dd>{usd(option.cost * (1 - 1 / (1 + q.markup)))}</dd></div>
               <div><dt>Expires</dt><dd>{date(Number(q.quote.expiry))}</dd></div>
-              <div><dt>Settled by</dt><dd>{market.testFeed ? "Test price feed" : "Chainlink"}, in dollars</dd></div>
+              <div><dt>Settled by</dt><dd>{{ test: "Test price feed", chainlink: "Chainlink", nado: "Nado's price on Ink" }[market.settledBy]}, in dollars</dd></div>
             </dl>
           )}
         </div>

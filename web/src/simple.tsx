@@ -4,7 +4,7 @@ import { usePoll, type Market, type Option, type State } from "./api.ts";
 import { usualMove, useBuy, useQuote } from "./buy.ts";
 import { PayoffChart, PriceChart, Spark } from "./charts.tsx";
 import { amount, date, percent, price, short, signed, span, usd } from "./format.ts";
-import { network } from "./network.ts";
+import { checked, finalPrices, network } from "./network.ts";
 import { LookSwitch, Move, Nado, Page, Protection, Seal, Tile } from "./ui.tsx";
 import type { Account } from "./wallet.ts";
 
@@ -256,7 +256,6 @@ export function SimpleReserve({ state }: { state: State }) {
 
 export function SimpleHow({ state }: { state: State }) {
   const net = network(state);
-  const test = state.markets.filter((m) => m.testFeed).map((m) => m.symbol);
   const lengths = state.days.filter((d) => EASY.includes(d));
   return (
     <Page title="How it works" class="prose">
@@ -277,8 +276,8 @@ export function SimpleHow({ state }: { state: State }) {
         <dt>What are challenges?</dt><dd>Bets between two people. You both put in the same amount, and whoever is right about the direction takes it all{state.challenges.feeBps ? `, less ${state.challenges.feeBps / 100}% of the pot` : ""}. The app's own money is not involved. The clock starts at the first price published at least 30 seconds after someone joins. If the price ends exactly where it started, or no price is published, you both get your money back.</dd>
         <dt>What does it cost?</dt><dd>The price includes a fee of 15% to 35%, which pays for running the protection. It is higher for stocks because they jump more. You see the exact amount before you buy.</dd>
         <dt>Why can I not always bet on a stock?</dt><dd>Stocks can jump a lot on the night a company reports its results. Options that would run through those nights are paused.</dd>
-        <dt>Where do final prices come from?</dt><dd>Chainlink, for {state.markets.filter((m) => !m.testFeed).map((m) => m.symbol).join(", ")}. {test.length > 0 && `On this test network, ${test.join(", ")} and all challenges use prices this app copies from Nado.`}</dd>
-        <dt>Is this real money?</dt><dd>{net.real ? "Yes. " : "No. It runs on a test network with fake money. "}The contracts were checked three times by IMD's audit service. No check can promise that there are no mistakes left.</dd>
+        <dt>Where do final prices come from?</dt><dd>{finalPrices(state)}</dd>
+        <dt>Is this real money?</dt><dd>{net.real ? "Yes. " : "No. It runs on a test network with fake money. "}{checked(state)}</dd>
       </dl>
     </Page>
   );

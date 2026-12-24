@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { usePoll, type Option, type State } from "./api.ts";
 import { short, signed, usd } from "./format.ts";
-import { network } from "./network.ts";
+import { checked, finalPrices, network } from "./network.ts";
 import { Everyone, Finished, GreekTable, Hedges, MarketTable, Positions } from "./tables.tsx";
 import { Page, Panel, Tabs, Tile } from "./ui.tsx";
 import type { Account } from "./wallet.ts";
@@ -77,8 +77,6 @@ export function Reserve({ state }: { state: State }) {
 
 export function HowItWorks({ state }: { state: State }) {
   const net = network(state);
-  const test = state.markets.filter((m) => m.testFeed).map((m) => m.symbol);
-  const linked = state.markets.filter((m) => !m.testFeed).map((m) => m.symbol).join(", ");
   return (
     <Page title="How it works" class="prose">
       <Panel>
@@ -93,8 +91,8 @@ export function HowItWorks({ state }: { state: State }) {
           <dt>What do delta, gamma, vega and theta mean?</dt><dd>Delta is what you gain when the market rises by a dollar. Gamma is how fast delta changes. Vega is what you gain when volatility rises by a point. Theta is what a day of waiting costs.</dd>
           <dt>What are challenges?</dt><dd>Bets between two people. You both put in the same amount, and whoever is right about the direction takes it all{state.challenges.feeBps ? `, less ${state.challenges.feeBps / 100}% of the pot` : ""}. The clock starts at the first price published at least 30 seconds after someone joins. If the price ends where it started, or no price is published, you both get your money back.</dd>
           <dt>Why can I not always trade a stock?</dt><dd>Stock options always end while New York is trading. They are also paused around the nights when a company reports its results.</dd>
-          <dt>Where do final prices come from?</dt><dd>Chainlink, for {linked}. {test.length > 0 && `On this test network, ${test.join(", ")} and all challenges use prices this app copies from Nado.`}</dd>
-          <dt>Is this real money?</dt><dd>{net.real ? "Yes. " : "No. It runs on a test network with fake money. "}The contracts were checked three times by IMD's audit service. No check can promise that there are no mistakes left.</dd>
+          <dt>Where do final prices come from?</dt><dd>{finalPrices(state)}</dd>
+          <dt>Is this real money?</dt><dd>{net.real ? "Yes. " : "No. It runs on a test network with fake money. "}{checked(state)}</dd>
         </dl>
       </Panel>
     </Page>

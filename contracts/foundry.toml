@@ -24,3 +24,4 @@ fail_on_revert = true
 
 [rpc_endpoints]
 ink_sepolia = "https://rpc-gel-sepolia.inkonchain.com"
+ink = "https://rpc-gel.inkonchain.com"

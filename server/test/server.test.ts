@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { cappedGreeks, cappedPrice, normCdf } from "../../engine/src/pricing.ts";
 import { expiryFor, reportsBetween } from "../src/calendar.ts";
 import type { Challenge } from "../src/challenges.ts";
-import { feedDue, type Feed } from "../src/feeds.ts";
+import { feedDue, recordDue, type Feed } from "../src/feeds.ts";
 import { hedgeBehind, hedgeOrder, optionValue, targetPosition, type OpenOption } from "../src/hedge.ts";
 import { cache, limiter, queue } from "../src/limits.ts";
 import { buildOrder, recentVol, subaccount, type Candle } from "../src/nado.ts";
@@ -202,7 +202,7 @@ test("volatility skips the unfinished hour and fills hours without trades", () =
 });
 
 test("test feeds publish only when something depends on them", () => {
-  const feed = (at: number, price = 100): Feed => ({ address: "0x01", hub: "0x02", round: 5n, price, at });
+  const feed = (at: number, price = 100): Feed => ({ address: "0x01", kind: "test", hub: "0x02", round: 5n, price, at });
   const bet = (over: Partial<Challenge>) => ({ status: "live", acceptedAt: NOW - 1000, startedAt: NOW - 900, endsAt: NOW + 1000, ...over }) as Challenge;
   const idle = (f: Feed, spot = 100) => feedDue(f, spot, NOW, false, [], []);
   assert.equal(idle({ ...feed(0), round: 0n }), true, "a new feed needs a first price");
@@ -277,4 +277,32 @@ test("the deploy script adds the same markets in the same order, and closes the 
   assert.deepEqual(closed, MARKETS.flatMap((m, i) => (m.retired ? [i] : [])));
   const [, from, to, next] = script.match(/\(i >= (\d+) && i < (\d+)\) \|\| i >= (\d+)\)/)!.map(Number);
   assert.deepEqual(MARKETS.map((m) => m.marketHours), MARKETS.map((_, i) => (i >= from && i < to) || i >= next));
+});
+
+test("Nado's price is copied while selling, before anything ends, and to start a bet, but not otherwise", () => {
+  const NOW = 1_800_000_000;
+  const feed = (age: number, price = 100): Feed => ({ address: "0x01", kind: "nado", hub: null, round: 5n, price, at: NOW - age });
+  const bet = (acceptedAt: number) => ({ status: "starting", acceptedAt }) as Challenge;
+  assert.equal(recordDue(feed(86400), 120, NOW, false, [], []), false, "costs nothing while nothing depends on it");
+  assert.equal(recordDue(feed(60), 100.5, NOW, true, [], []), false);
+  assert.equal(recordDue(feed(60), 100.7, NOW, true, [], []), true);
+  assert.equal(recordDue(feed(3600), 100, NOW, true, [], []), true);
+  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW + 31], []), false, "too early for the last copy");
+  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW + 30], []), true);
+  assert.equal(recordDue(feed(5), 100, NOW, false, [NOW + 20], []), false, "already copied");
+  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW], []), false, "too late to count");
+  assert.equal(recordDue(feed(60), 100, NOW, false, [], [bet(NOW - 40)]), true);
+  assert.equal(recordDue(feed(60), 100, NOW, false, [], [bet(NOW - 20)]), false);
+});
+
+test("the mainnet deploy script adds the same markets, products and hours as the server expects", async () => {
+  const { MARKETS } = await import("../src/config.ts");
+  const script = await (await import("node:fs/promises")).readFile(new URL("../../contracts/script/DeployInk.s.sol", import.meta.url), "utf8");
+  const names = [...script.match(/names = \[([^\]]*)\]/)![1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const products = script.match(/products = \[([^\]]*)\]/)![1].match(/\d+/g)!.map(Number);
+  const [, from, to, next] = script.match(/\(i >= (\d+) && i < (\d+)\) \|\| i >= (\d+)\)/)!.map(Number);
+  const real = MARKETS.filter((m) => !m.retired);
+  assert.deepEqual(names, real.map((m) => m.symbol));
+  assert.deepEqual(products, real.map((m) => m.productId));
+  assert.deepEqual(names.map((_, i) => (i >= from && i < to) || i >= next), real.map((m) => m.marketHours));
 });
