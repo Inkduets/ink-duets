@@ -254,6 +254,7 @@ loop("challenges", 3, bets.refresh);
 loop("challenge results", 3, bets.advance);
 loop("test feeds", 3, () => desk.publishTestFeeds(bets.all));
 loop("Nado feeds", 3, () => desk.recordNadoPrices(bets.all));
+loop("last prices", 1, () => desk.recordLastSeconds(bets.all));
 loop("prices", 3, desk.refreshPrices, true);
 loop("history", 120, desk.refreshHistory, true);
 loop("funding", 300, desk.refreshFunding, true);

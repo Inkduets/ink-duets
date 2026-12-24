@@ -57,7 +57,8 @@ contract DeployInk is Script {
         for (uint256 i; i < names.length; i++) {
             NadoFeed feed = new NadoFeed(NADO, products[i], string.concat(names[i], " / USD (Nado)"));
             desk.addMarket(feed, 2 hours, 2 hours, (i >= 4 && i < 15) || i >= 18);
-            bets.addMarket(feed, 10 minutes);
+            // An unchanged price is copied again after 20 minutes, see NadoFeed.REFRESH.
+            bets.addMarket(feed, 30 minutes);
         }
         payable(operator).transfer(fees);
         vm.stopBroadcast();

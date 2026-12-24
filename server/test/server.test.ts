@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { cappedGreeks, cappedPrice, normCdf } from "../../engine/src/pricing.ts";
 import { expiryFor, reportsBetween } from "../src/calendar.ts";
 import type { Challenge } from "../src/challenges.ts";
-import { feedDue, recordDue, type Feed } from "../src/feeds.ts";
+import { ending, feedDue, recordDue, type Feed } from "../src/feeds.ts";
 import { hedgeBehind, hedgeOrder, optionValue, targetPosition, type OpenOption } from "../src/hedge.ts";
 import { cache, limiter, queue } from "../src/limits.ts";
 import { buildOrder, recentVol, subaccount, type Candle } from "../src/nado.ts";
@@ -281,18 +281,25 @@ test("the deploy script adds the same markets in the same order, and closes the 
 
 test("Nado's price is copied while selling, before anything ends, and to start a bet, but not otherwise", () => {
   const NOW = 1_800_000_000;
-  const feed = (age: number, price = 100): Feed => ({ address: "0x01", kind: "nado", hub: null, round: 5n, price, at: NOW - age });
+  const feed = (age: number, price = 100, checked = age): Feed => ({ address: "0x01", kind: "nado", hub: null, round: 5n, price, at: NOW - age, checkedAt: NOW - checked });
   const bet = (acceptedAt: number) => ({ status: "starting", acceptedAt }) as Challenge;
-  assert.equal(recordDue(feed(86400), 120, NOW, false, [], []), false, "costs nothing while nothing depends on it");
-  assert.equal(recordDue(feed(60), 100.5, NOW, true, [], []), false);
-  assert.equal(recordDue(feed(60), 100.7, NOW, true, [], []), true);
-  assert.equal(recordDue(feed(3600), 100, NOW, true, [], []), true);
-  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW + 31], []), false, "too early for the last copy");
-  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW + 30], []), true);
-  assert.equal(recordDue(feed(5), 100, NOW, false, [NOW + 20], []), false, "already copied");
-  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW], []), false, "too late to count");
-  assert.equal(recordDue(feed(60), 100, NOW, false, [], [bet(NOW - 40)]), true);
-  assert.equal(recordDue(feed(60), 100, NOW, false, [], [bet(NOW - 20)]), false);
+  assert.equal(recordDue(feed(86400), 120, NOW, false, [], []), null, "costs nothing while nothing depends on it");
+  assert.equal(recordDue(feed(60), 100.5, NOW, true, [], []), null);
+  assert.equal(recordDue(feed(60), 100.7, NOW, true, [], []), "copy");
+  assert.equal(recordDue(feed(3600), 100, NOW, true, [], []), "copy");
+  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW + 31], []), null, "too early for the last copy");
+  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW + 30], []), "copy");
+  assert.equal(recordDue(feed(5), 100, NOW, false, [NOW + 20], []), "copy", "again whenever it changes");
+  assert.equal(recordDue(feed(600), 100, NOW, false, [NOW], []), null, "too late to count");
+  assert.equal(recordDue(feed(60), 100, NOW, false, [], [bet(NOW - 5)]), "look", "nobody has looked since they joined");
+  assert.equal(recordDue(feed(60, 100, 3), 100, NOW, false, [], [bet(NOW - 5)]), null, "looked at, and too early to start");
+  assert.equal(recordDue(feed(60, 100, 3), 100, NOW, false, [], [bet(NOW - 40)]), "copy");
+  assert.equal(recordDue(feed(5, 100, 3), 100, NOW, false, [], [bet(NOW - 40)]), null, "the price that starts it is there");
+});
+
+test("in the last seconds the price is copied up to the very end", () => {
+  assert.deepEqual([90, 93, 94, 99, 100, 101, 102].map((now) => ending(now, [50, 100])), [false, false, true, true, true, true, false]);
+  assert.equal(ending(100, []), false);
 });
 
 test("the mainnet deploy script adds the same markets, products and hours as the server expects", async () => {

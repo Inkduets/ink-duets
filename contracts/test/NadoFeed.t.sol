@@ -14,6 +14,18 @@ contract FakeNado is INadoEndpoint {
         nSubmissions++;
     }
 
+    uint64 public done;
+
+    /// A queued request that somebody carried out. It moves both counters and no price.
+    function carryOut() external {
+        done++;
+        nSubmissions++;
+    }
+
+    function getSlowModeTx(uint64) external view returns (SlowModeTx memory none, uint64, uint64) {
+        return (none, done, done);
+    }
+
     function getPriceX18(uint32 id) external view returns (int128 price) {
         price = prices[id];
         require(price != 0, "IP");
@@ -41,7 +53,7 @@ contract NadoFeedTest is Test {
         (uint80 id, int256 answer, uint256 seen, uint256 at,) = feed.latestRoundData();
         assertEq(id, 1);
         assertEq(answer, 50_000e8);
-        assertEq(seen, block.timestamp);
+        assertEq(seen, 0, "nobody knows when it was written");
         assertEq(at, block.timestamp);
     }
 
@@ -65,11 +77,43 @@ contract NadoFeedTest is Test {
         vm.warp(block.timestamp + 1 hours);
         vm.expectRevert(NadoFeed.NadoStopped.selector);
         feed.record();
+        nado.carryOut();
+        vm.expectRevert(NadoFeed.NadoStopped.selector);
+        feed.record();
         // Something else moved, so Nado is alive and an unchanged price is a real one.
         nado.set(4, 1_500e18);
-        feed.record();
+        assertEq(feed.record(), 2);
         (, int256 answer,,,) = feed.latestRoundData();
         assertEq(answer, 50_000e8);
+    }
+
+    function test_anUnchangedPriceIsOnlyCopiedAgainWhenTheRoundIsOld() public {
+        uint256 first = block.timestamp;
+        skip(10 minutes);
+        assertEq(_record(50_000e18), 1);
+        assertEq(feed.checkedAt(), block.timestamp);
+        (,,, uint256 at,) = feed.latestRoundData();
+        assertEq(at, first, "the round itself does not change");
+        skip(10 minutes);
+        assertEq(_record(50_000e18), 2);
+        (,, uint256 writtenAfter,,) = feed.latestRoundData();
+        assertEq(writtenAfter, 0, "still not known");
+    }
+
+    function test_saysAfterWhichMomentAPriceWasWritten() public {
+        skip(60);
+        _record(50_000e18);
+        uint256 seen = block.timestamp;
+        skip(60);
+        _record(50_100e18);
+        (,, uint256 writtenAfter, uint256 at,) = feed.latestRoundData();
+        assertEq(writtenAfter, seen);
+        assertEq(at, seen + 60);
+        skip(20 minutes);
+        _record(50_100e18);
+        (,, writtenAfter, at,) = feed.latestRoundData();
+        assertEq(writtenAfter, seen, "copying it again does not make it newer");
+        assertEq(at, seen + 60 + 20 minutes);
     }
 
     function test_refusesZeroNegativeAndDustPrices() public {
@@ -94,6 +138,8 @@ contract NadoFeedTest is Test {
         uint256[8] memory at;
         for (uint256 i; i < 8; i++) {
             prices[i] = int128(bound(prices[i], 1e10, type(int128).max));
+            // Two equal prices in a row share a round, so keep them apart here.
+            if (prices[i] / 1e10 == (i == 0 ? int128(50_000e8) : prices[i - 1] / 1e10)) prices[i] ^= int128(1) << 40;
             skip(waits[i]);
             _record(prices[i]);
             at[i] = block.timestamp;
@@ -128,6 +174,30 @@ contract NadoFeedTest is Test {
                 vm.expectRevert(PriceRounds.WrongRound.selector);
                 this.priceAt(end, rounds);
             }
+        }
+    }
+
+    /// Whoever calls and whenever: a round holds the price Nado had at that moment, and never claims that it
+    /// is newer than it is.
+    function testFuzz_neverClaimsThatAPriceIsNewer(uint256 seed) public {
+        uint256 written = block.timestamp;
+        int128 price = 50_000e18;
+        for (uint256 i; i < 40; i++) {
+            seed = uint256(keccak256(abi.encode(seed)));
+            skip(seed % 700);
+            if (seed >> 20 & 3 == 0) {
+                int128 next = 50_000e18 + int128(int256(seed >> 30 & 3)) * 1e18;
+                if (next != price) (price, written) = (next, block.timestamp);
+                nado.set(2, next);
+            } else {
+                nado.set(4, 1e18);
+            }
+            if (seed >> 40 & 1 == 0) continue;
+            feed.record();
+            (, int256 answer, uint256 writtenAfter, uint256 at,) = feed.latestRoundData();
+            assertEq(answer, price / 1e10);
+            assertLe(writtenAfter, written);
+            assertGt(at + feed.REFRESH(), block.timestamp);
         }
     }
 }

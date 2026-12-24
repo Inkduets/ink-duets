@@ -2,10 +2,10 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { encodeFunctionData, type Address } from "viem";
 import { cappedGreeks, YEAR_SECONDS } from "../../engine/src/pricing.ts";
 import { deskAbi, feedAbi, hubAbi, multicallAbi, nadoFeedAbi, oldDeskAbi } from "./abi.ts";
-import { account, config, hedger, quoter, desk, message, MULTICALL, pub, send } from "./chain.ts";
+import { account, config, hedger, quoter, desk, message, MULTICALL, pub, push, send } from "./chain.ts";
 import { challenges, type Challenge } from "./challenges.ts";
 import * as cfg from "./config.ts";
-import { feedDue, recordDue, type Feed } from "./feeds.ts";
+import { ending, feedDue, recordDue, type Feed } from "./feeds.ts";
 import { hedgeBehind, hedgeOrder, optionValue, targetPosition, type OpenOption } from "./hedge.ts";
 import * as nado from "./nado.ts";
 import { inForce, phaseOf, priceProof, type Round } from "./rounds.ts";
@@ -59,7 +59,7 @@ const books = [config.desk, ...(config.oldDesk ? [config.oldDesk] : [])].map((ad
 export const allOptions = () => books.flatMap((b) => b.options).sort((a, b) => (a.openedAt ?? 0) - (b.openedAt ?? 0));
 const feeds = new Map<Address, Feed>();
 export const status = {
-  now: 0, paused: false, freeReserve: 0n, locked: 0n, usd: "0x" as Address,
+  now: 0, /** When we read that, by our own clock. */ seenAt: 0, paused: false, freeReserve: 0n, locked: 0n, usd: "0x" as Address,
   /** Dollars of risk that may still be sold today, and lost on early closes. */
   riskLeft: 0, buyBackLeft: 0,
 };
@@ -157,14 +157,17 @@ const owned = async (hub: Address) => (await pub.readContract({ address: hub, ab
 /** The network's clock and its own price feeds. Payouts depend on this and nothing else. */
 export async function refreshClock() {
   const tracked = [...feeds.values()];
-  const [block, rounds] = await Promise.all([
+  const [block, rounds, checks] = await Promise.all([
     pub.getBlock(),
     Promise.allSettled(tracked.map((f) => pub.readContract({ address: f.address, abi: feedAbi, functionName: "latestRoundData" }))),
+    Promise.allSettled(tracked.map(async (f) => (f.kind === "nado" ? Number(await pub.readContract({ address: f.address, abi: nadoFeedAbi, functionName: "checkedAt" })) : 0))),
   ]);
-  status.now = Math.max(status.now, Number(block.timestamp));
+  if (Number(block.timestamp) > status.now) Object.assign(status, { now: Number(block.timestamp), seenAt: wall() });
   tracked.forEach((f, i) => {
     const r = rounds[i];
     if (r.status === "fulfilled") Object.assign(f, { round: r.value[0], price: Number(r.value[1]) / 1e8, at: Number(r.value[3]) });
+    const c = checks[i];
+    if (c.status === "fulfilled") f.checkedAt = c.value;
   });
   // Until Nado answers, show the last price the network knows.
   for (const m of markets) if (!m.spotAt) m.spot = m.feed.price || m.betFeed.price;
@@ -280,30 +283,51 @@ export async function publishTestFeeds(bets: Challenge[]) {
 /** Whether the reserve could ever cover the smallest option. Until it can, prices are shown but nothing is sold. */
 export const funded = () => Number(status.freeReserve + status.locked) / 1e6 >= cfg.MIN_BUDGET * (cfg.PAYOUT_MULTIPLE - 1);
 
+/** The markets whose results depend on a feed, and when. */
+const endsOn = (m: Market, bets: Challenge[]) => ({
+  options: allOptions().filter((o) => !o.closed && o.marketId === m.id).map((o) => o.expiry),
+  bets: bets.flatMap((b) => (b.marketId === m.id && b.status === "live" ? [b.endsAt!] : [])),
+});
+
+const recordCall = encodeFunctionData({ abi: nadoFeedAbi, functionName: "record" });
+const records = (feeds: Iterable<Address>) =>
+  ({ address: MULTICALL, abi: multicallAbi, functionName: "aggregate3", args: [[...feeds].map((target) => ({ target, allowFailure: true, callData: recordCall }))] }) as const;
+/** Set by hand. The estimate for calls that may fail is too low, and the copies are then paid for but not made. */
+const recordGas = (count: number) => 80_000n + 200_000n * BigInt(count);
+
 /** Copies Nado's prices to the network when something depends on them. Anyone may do this, we just do it first. */
 export async function recordNadoPrices(bets: Challenge[]) {
-  const due = new Set<Address>();
+  const due = new Map<Feed, "look" | "copy">();
+  const add = (f: Feed, why: "look" | "copy" | null) => { if (f.kind === "nado" && why && due.get(f) !== "look") due.set(f, why); };
   for (const m of markets) {
     if (!m.spotAt) continue;
-    const running = bets.filter((b) => b.marketId === m.id);
-    const ends = {
-      options: allOptions().filter((o) => !o.closed && o.marketId === m.id).map((o) => o.expiry),
-      bets: running.flatMap((b) => (b.status === "live" ? [b.endsAt!] : [])),
-    };
-    const selling = m.open && !status.paused && funded();
-    if (m.feed.kind === "nado" && recordDue(m.feed, m.spot, status.now, selling, ends.options, [])) due.add(m.feed.address);
-    if (m.betFeed.kind === "nado" && recordDue(m.betFeed, m.spot, status.now, false, ends.bets, running)) due.add(m.betFeed.address);
+    const ends = endsOn(m, bets);
+    add(m.feed, recordDue(m.feed, m.spot, status.now, m.open && !status.paused && funded(), ends.options, []));
+    add(m.betFeed, recordDue(m.betFeed, m.spot, status.now, false, ends.bets, bets.filter((b) => b.marketId === m.id)));
   }
   if (!due.size) return;
-  const callData = encodeFunctionData({ abi: nadoFeedAbi, functionName: "record" });
-  const calls = [...due].map((target) => ({ target, allowFailure: true, callData }));
-  const batch = { address: MULTICALL, abi: multicallAbi, functionName: "aggregate3" } as const;
-  // One market that Nado has no price for must not hold up the others, and a copy that would fail is not paid for.
-  const { result } = await pub.simulateContract({ ...batch, args: [calls], account });
-  // None of these may fail: the gas estimate for a call that may is too low, and the copy is then paid for but not made.
-  const good = calls.filter((_, i) => result[i].success).map((c) => ({ ...c, allowFailure: false }));
-  if (good.length) await send({ ...batch, args: [good] });
-  if (good.length < calls.length) throw new Error(`Nado gave no new price for ${calls.length - good.length} of ${calls.length} markets`);
+  const wanted = [...due];
+  const { result } = await pub.simulateContract({ ...records(wanted.map(([f]) => f.address)), account });
+  // A look at a price that has not changed makes no new round, and is only paid for when somebody needs it.
+  const good = wanted.filter(([f, why], i) => result[i].success && (why === "look" || BigInt(result[i].returnData) > f.round));
+  if (good.length) await send({ ...records(good.map(([f]) => f.address)), gas: recordGas(good.length) });
+  const refused = result.filter((r) => !r.success).length;
+  if (refused) throw new Error(`Nado gave no new price for ${refused} of ${wanted.length} markets`);
+}
+
+/**
+ * In the last seconds before something ends, copies the price every second without waiting for the one before.
+ * Otherwise the last copy would be made by whoever gains from it.
+ */
+export async function recordLastSeconds(bets: Challenge[]) {
+  const now = status.now + (wall() - status.seenAt);
+  const last = new Set<Address>();
+  for (const m of markets) {
+    const ends = endsOn(m, bets);
+    if (m.feed.kind === "nado" && ending(now, ends.options)) last.add(m.feed.address);
+    if (m.betFeed.kind === "nado" && ending(now, ends.bets)) last.add(m.betFeed.address);
+  }
+  if (last.size) await push({ ...records(last), gas: recordGas(last.size) });
 }
 
 /** Whether the position on Nado is too far from what was sold, counting sales since the last look. */

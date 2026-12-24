@@ -91,7 +91,7 @@ export const hubAbi = parseAbi([
 ]);
 
 /** The feed that copies Nado's price, see NadoFeed.sol. */
-export const nadoFeedAbi = parseAbi(["function nado() view returns (address)", "function productId() view returns (uint32)", "function record() returns (uint80)"]);
+export const nadoFeedAbi = parseAbi(["function nado() view returns (address)", "function productId() view returns (uint32)", "function record() returns (uint80)", "function checkedAt() view returns (uint64)"]);
 
 export const multicallAbi = parseAbi([
   "struct Call { address target; bool allowFailure; bytes callData; }",

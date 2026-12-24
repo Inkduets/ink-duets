@@ -170,6 +170,21 @@ try {
   for (const [symbol, q] of empty) assert.ok(q.error ? /report results|closed around/.test(q.error) : q.signature === null && q.closed && q.breakEven > 0, `${symbol}: ${JSON.stringify(q).slice(0, 200)}`);
   step(`empty reserve: ${empty.filter(([, q]) => !q.error).length} of 23 markets show a price, and nothing is signed`);
 
+  const marketAbi = parseAbi(["function markets(uint256) view returns (address feed, uint32 maxPriceAge, bool open)"]);
+  const feedOf = async (id: number) => (await pub.readContract({ address: bets, abi: marketAbi, functionName: "markets", args: [BigInt(id)] }))[0];
+  /** Lets the last seconds before `end` pass for real, and checks that a price was looked at right up to it. */
+  const runOut = async (market: number, end: number) => {
+    const feed = await feedOf(market);
+    await skip(end - 14 - (await clock()));
+    let last = 0;
+    while ((await clock()) < end + 3) {
+      const at = Number(await pub.readContract({ address: feed, abi: nadoFeedAbi, functionName: "checkedAt" }));
+      if (at <= end) last = Math.max(last, at);
+      await wait(0.4);
+    }
+    // Nado writes every three seconds here, and there is nothing to look at in between.
+    assert.ok(last >= end - 5, `the last look at the price was ${end - last} seconds before the end`);
+  };
   const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--no-sandbox"] });
   const [a, b] = [await open(browser, ann.address), await open(browser, ben.address, { width: 390, height: 844 })];
   await a.goto(SITE);
@@ -201,14 +216,16 @@ try {
   await b.getByRole("button", { name: "Connect wallet to join" }).click();
   await b.locator("dialog button.row").first().click();
   await b.getByRole("button", { name: /Bet \$20.00 it goes down/ }).click({ timeout: 30_000 });
-  await until("both stakes in", async () => (await get("challenges"))[0].status === "starting");
+  const joined = await until("both stakes in", async () => { const c = (await get("challenges"))[0]; return c.status === "starting" && c.acceptedAt; });
+  const betFeed = await feedOf(0);
+  // The server looks at the price at once, which has to happen before the margin of 30 seconds is over.
+  const looked = await until("a look at the price", async () => { const at = Number(await pub.readContract({ address: betFeed, abi: nadoFeedAbi, functionName: "checkedAt" })); return at > joined && at; });
+  assert.ok(looked < joined + 20, `looked ${looked - joined} seconds after joining`);
   await skip(35);
   const live = await until("starting price", async () => { const c = (await get("challenges"))[0]; return c.status === "live" && c; });
   await shot(b, "2-duel-phone");
   const kept = [await balance(ann.address), await balance(ben.address)];
-  await skip(live.endsAt - 25 - (await clock()));
-  await wait(9);
-  await skip(40);
+  await runOut(0, live.endsAt);
   const done = await until("result", async () => { const c = (await get("challenges"))[0]; return (c.status === "won" || c.status === "refunded") && c; });
   const gained = [cents((await balance(ann.address)) - kept[0]), cents((await balance(ben.address)) - kept[1])];
   assert.deepEqual(gained, done.status === "refunded" ? [20, 20] : done.endPrice > done.startPrice ? [40, 0] : [0, 40]);
@@ -244,9 +261,7 @@ try {
   // Each is decided by Nado's price just before its end.
   for (const [o, id] of [[vvv, 0], [ant, 1]] as const) {
     const before = await balance(ann.address);
-    await skip(o.expiry - 25 - (await clock()));
-    await wait(9);
-    await skip(40);
+    await runOut(first.markets.find((m: any) => m.symbol === o.market).id, o.expiry);
     const end = await until(`${o.market} result`, async () => { const { option } = await get(`option?id=${id}`); return option.closed && option; });
     assert.notEqual(end.settlementPrice, null);
     const { price } = [...(await nado.indexPrices("https://archive.prod.nado.xyz/v1", [MARKETS.find((m) => m.symbol === o.market)!.productId])).values()][0];
@@ -258,7 +273,7 @@ try {
   // When Nado stops writing, its old price is never copied as a new one.
   nadoRuns = false;
   await wait(4);
-  const feed = await pub.readContract({ address: bets, abi: parseAbi(["function markets(uint256) view returns (address feed, uint32 maxPriceAge, bool open)"]), functionName: "markets", args: [0n] }).then((m) => m[0]);
+  const feed = await feedOf(0);
   const last = async () => (await pub.readContract({ address: feed, abi: feedAbi, functionName: "latestRoundData" }))[0];
   await pub.waitForTransactionReceipt({ hash: await boss.writeContract({ address: feed, abi: nadoFeedAbi, functionName: "record", chain: null }) }).catch(() => {});
   const stopped = await last();

@@ -14,6 +14,8 @@ export interface Feed {
   round: bigint;
   price: number;
   at: number;
+  /** Nado only: when somebody last looked whether the price had changed. */
+  checkedAt?: number;
 }
 
 /**
@@ -36,11 +38,16 @@ const starting = (feed: Feed, now: number, bets: Challenge[]) =>
   bets.some((b) => b.status === "starting" && now > b.acceptedAt + START_MARGIN && feed.at <= b.acceptedAt + START_MARGIN);
 
 /**
- * Whether Nado's price should be copied to the network now. `selling` keeps it fresh enough to sell on.
- * `ends` are the moments at which options and running bets in this market finish: the last copy before one decides it.
+ * What Nado's price needs on the network now. "look": somebody must look at it, changed or not, so that the next one
+ * is known to be newer than a bet. "copy": a changed price should be copied. `selling` keeps it fresh enough to sell
+ * on. `ends` are the moments at which options and running bets in this market finish: the last copy decides them.
  */
-export function recordDue(feed: Feed, spot: number, now: number, selling: boolean, ends: number[], bets: Challenge[]): boolean {
-  if (selling && (Math.abs(feed.price / spot - 1) > cfg.RECORD_GAP || now - feed.at >= cfg.PUBLISH_SECONDS)) return true;
-  if (ends.some((end) => now < end && now >= end - cfg.RECORD_BEFORE_END && feed.at < end - cfg.RECORD_BEFORE_END)) return true;
-  return starting(feed, now, bets);
+export function recordDue(feed: Feed, spot: number, now: number, selling: boolean, ends: number[], bets: Challenge[]): "look" | "copy" | null {
+  if (bets.some((b) => b.status === "starting" && (feed.checkedAt ?? 0) <= b.acceptedAt)) return "look";
+  if (selling && (Math.abs(feed.price / spot - 1) > cfg.RECORD_GAP || now - feed.at >= cfg.PUBLISH_SECONDS)) return "copy";
+  if (ends.some((end) => now < end && now >= end - cfg.RECORD_BEFORE_END)) return "copy";
+  return starting(feed, now, bets) ? "copy" : null;
 }
+
+/** Whether something ends within the next few seconds, up to and including the second it ends in. */
+export const ending = (now: number, ends: number[]): boolean => ends.some((end) => now <= end + 1 && now >= end - cfg.RECORD_EVERY_SECOND);

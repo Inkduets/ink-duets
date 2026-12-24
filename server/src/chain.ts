@@ -26,8 +26,10 @@ export const message = (e: unknown) => (e instanceof Error ? ((e as any).shortMe
 
 let queue: Promise<unknown> = Promise.resolve();
 
+interface Request { address: Address; abi: Abi | readonly unknown[]; functionName: string; args: readonly unknown[]; /** Instead of an estimate. */ gas?: bigint }
+
 /** Sends one transaction at a time, so that two loops never fight over a nonce. */
-export function send(request: { address: Address; abi: Abi | readonly unknown[]; functionName: string; args: readonly unknown[] }) {
+export function send(request: Request) {
   const run = queue.then(async () => {
     const { request: ready } = await settled(() => pub.simulateContract({ ...request, account } as any), 4);
     const receipt = await pub.waitForTransactionReceipt({ hash: await wallet.writeContract(ready as any) });
@@ -36,6 +38,9 @@ export function send(request: { address: Address; abi: Abi | readonly unknown[];
   queue = run.catch(() => {});
   return run;
 }
+
+/** Sends at once, ahead of the queue, and does not wait to see it confirmed. For what is worthless a second later. */
+export const push = (request: Request & { gas: bigint }) => wallet.writeContract({ ...request, chain, account } as any);
 
 /** Runs `fn` forever, never overlapping itself, and keeps going after errors. Waits first unless `now`. */
 export function loop(name: string, seconds: number, fn: () => Promise<void>, now = false) {

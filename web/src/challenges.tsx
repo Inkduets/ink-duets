@@ -207,7 +207,7 @@ export function ChallengePage({ id, state, account, connect }: { id: number; sta
           }}>{!account.address ? "Connect wallet to join" : poor ? (net.getMoney ? `Get ${net.dollars}` : "Get $1,000 of test money") : `Bet ${usd(c.stake)} it goes ${word(!c.makerUp)}`}</button>
         ))}
         {paused && !closed && <p class="hint">New bets are paused right now, so nobody can join yet.</p>}
-        <p class="fine">The starting price is the first one published at least 30 seconds after someone joins, so nobody knows it in advance. It usually comes within minutes. If none comes within 75 minutes, you both get your money back.</p>
+        <p class="fine">The starting price is the first new one published at least 30 seconds after someone joins, so nobody knows it in advance. It usually comes within minutes. If none comes within 75 minutes, you both get your money back.</p>
         {line}
       </main>
     );

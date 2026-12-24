@@ -28,8 +28,10 @@ export const BET_PUBLISH_GAP = 0.001;
 export const BET_PUBLISH_SECONDS = 120;
 /** Feeds that copy Nado's price cost fees to write, so they may drift further, well inside MAX_FEED_GAP. */
 export const RECORD_GAP = 0.006;
-/** Their price is copied once more this many seconds before an option or a bet ends. */
+/** Their price is copied this many seconds before an option or a bet ends. */
 export const RECORD_BEFORE_END = 30;
+/** And then every second from this many before it, because whoever copies last has seen the price first. */
+export const RECORD_EVERY_SECOND = 6;
 /** Kept from the model value when a buyer closes early. Covers undoing the hedge and price moves while they confirm. */
 export const CASH_OUT_FEE = 0.03;
 export const CASH_OUT_SECONDS = 30;
