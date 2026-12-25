@@ -111,13 +111,12 @@ contract SlowModeStampTest is Test {
         nado.submitSlowModeTransaction(hex"0d");
         nado.submitSlowModeTransaction(hex"0d");
         skip(3 days);
-        vm.expectRevert(NadoFeed.NadoStopped.selector);
-        feed.record();
+        uint256 last = feed.last();
+        assertEq(feed.record(), last);
         for (uint256 i; i < 2; i++) {
             skip(1 hours);
             nado.executeSlowModeTransaction();
-            vm.expectRevert(NadoFeed.NadoStopped.selector);
-            feed.record();
+            assertEq(feed.record(), last);
         }
     }
 
@@ -131,7 +130,10 @@ contract SlowModeStampTest is Test {
         skip(1);
         nado.sequencerWrites(4, 1_500e18);
         feed.record();
-        skip(31);
+        skip(30);
+        nado.sequencerWrites(4, 1_500e18);
+        feed.record();
+        skip(1);
         nado.sequencerWrites(2, 50_100e18);
         bets.start(id, feed.record());
         skip(60);

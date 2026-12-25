@@ -36,7 +36,6 @@ contract NadoFeed is IPriceFeed {
         uint64 writtenAfter;
     }
 
-    error NadoStopped();
     error BadPrice();
 
     event Recorded(uint80 indexed roundId, uint256 answer);
@@ -66,8 +65,8 @@ contract NadoFeed is IPriceFeed {
     /// @notice Copies Nado's price into a new round if it has changed, and otherwise notes that it has not.
     /// @return roundId The last round after this call.
     /// @dev Nado's price carries no time. If its sequencer has written nothing at all since the last call, it
-    /// has stopped, and its old price must not be stamped as a new one. So when Nado stops, at most one more
-    /// call succeeds. Queued requests are left out of the count, because anyone can carry those out.
+    /// may have stopped, and its old price must not be stamped as a new one. So when Nado stops, at most one more
+    /// round is made. Queued requests are left out of the count, because anyone can carry those out.
     function record() public returns (uint80 roundId) {
         int256 price = int256(nado.getPriceX18(productId)) / 1e10;
         if (price <= 0) revert BadPrice();
@@ -77,7 +76,11 @@ contract NadoFeed is IPriceFeed {
 
         uint64 id = last;
         Round memory previous = _rounds[id];
-        if (id != 0 && count <= writes) revert NadoStopped();
+        if (id != 0 && count <= writes) {
+            // Nothing was written, so the price is still the one last seen. That is worth knowing, but no new round.
+            if (answer == previous.answer) checkedAt = uint64(block.timestamp);
+            return id;
+        }
         // A price that differs from the one last seen was written since then. One that does not may be older.
         uint64 writtenAfter = id != 0 && answer != previous.answer ? checkedAt : previous.writtenAfter;
         (checkedAt, writes) = (uint64(block.timestamp), count);

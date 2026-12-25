@@ -56,8 +56,10 @@ contract DeployInk is Script {
         Challenges bets = new Challenges(USD, owner, SEQUENCER, 1e6, 100e6, 0);
         for (uint256 i; i < names.length; i++) {
             NadoFeed feed = new NadoFeed(NADO, products[i], string.concat(names[i], " / USD (Nado)"));
-            desk.addMarket(feed, 2 hours, 2 hours, (i >= 4 && i < 15) || i >= 18);
-            // An unchanged price is copied again after 20 minutes, see NadoFeed.REFRESH.
+            // An unchanged price is copied again after 20 minutes, see NadoFeed.REFRESH, so an older final price
+            // means that Nado or the server has stopped. Sales may use one up to two hours old, because the server
+            // copies calm markets once an hour, and every sale needs a price it has just signed.
+            desk.addMarket(feed, 30 minutes, 2 hours, (i >= 4 && i < 15) || i >= 18);
             bets.addMarket(feed, 30 minutes);
         }
         payable(operator).transfer(fees);

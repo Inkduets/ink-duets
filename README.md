@@ -1,6 +1,6 @@
 # Ink Duets
 
-Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on Ink. The contracts that hold the money were checked three times by IMD's audit service, which is no promise that nothing is wrong with them. `NadoFeed.sol` is newer: a fourth check found three medium problems in it, which are fixed, and the attacks it came with are now tests.
+Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on Ink. The contracts that hold the money were checked three times by IMD's audit service, which is no promise that nothing is wrong with them. `NadoFeed.sol` is newer: two more checks found four medium problems in how it is used, which are fixed, and the attacks they came with are now tests.
 
 - `contracts/` sells options, buys them back early, holds the reserve and pays out (`OptionsDesk`), and holds the stakes of bets between two people (`Challenges`). `NadoFeed` copies one market's price from Nado's contract on Ink. Every option's full payout is set aside when it is sold.
 - `server/` signs prices, hedges what was sold on Nado, and settles options and bets when they end.
@@ -51,12 +51,12 @@ pnpm run fetch && pnpm backtest BTC
 - Options on stocks and gold end only between 15:00 and 20:00 UTC, Monday to Friday. Single stocks are not sold across the weeks in which companies report results. `server/src/calendar.ts` holds the holidays and has to be extended before 2028.
 
 - On mainnet the prices are Nado's own oracle prices, which it writes to its contract on Ink. They carry no time, so `NadoFeed.record()` copies each new one into a round stamped with the block time. Anyone may call it. The server does so while options are for sale, right after someone joins a bet, and every second just before anything ends.
-- A bet between two people on those prices starts at the first price that Nado is known to have written after the second person joined. In a quiet market that can take a while.
+- A bet between two people on those prices starts at the first price that Nado is known to have written at least 30 seconds after the second person joined. In a quiet market that can take a while.
 
 ## Known limits of the contracts
 
 - `NadoFeed` trusts Nado: its contract can be upgraded, and if it kept writing but left one price unchanged, nobody could tell. When Nado stops completely, one more round per market can still carry its last price.
-- With `NadoFeed` the last round before an end is made by whoever calls `record()` last, and they have seen the price. The server answers by calling every second up to the end, so it must be running then. If nobody calls, an option is settled at a price up to two hours old and a bet at one up to 30 minutes old. Older than that, the money goes back, and a buyer who is ahead can still record in time to be paid.
+- With `NadoFeed` the last round before an end is made by whoever calls `record()` last, and they have seen the price. The server answers by calling every second up to the end, so it must be running then. If nobody calls, options and bets are settled at a price up to 30 minutes old. Older than that, the money goes back, and a buyer who is ahead can still record in time to be paid.
 - Only list Chainlink's standard proxies for its OCR feeds, never SVR proxies. Feeds that refuse single rounds in the middle of a phase, or use up all their gas when they refuse, could leave a bet that nobody closed for 30 days with two outcomes or with none.
 - The same is true if nine feed contracts in a row were replaced and eight of them never answered.
 - An offer to close an option early names the option by its number. If the network rewrote its last blocks and two purchases swapped places, it could pay the wrong one. Offers last 30 seconds and count against `maxDailyBuyBackLoss`, so keep that limit small.

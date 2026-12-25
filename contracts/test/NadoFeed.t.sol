@@ -74,12 +74,16 @@ contract NadoFeedTest is Test {
 
     /// When Nado stops, its last price must not look new.
     function test_noNewRoundWhileNadoHasStopped() public {
-        vm.warp(block.timestamp + 1 hours);
-        vm.expectRevert(NadoFeed.NadoStopped.selector);
-        feed.record();
-        nado.carryOut();
-        vm.expectRevert(NadoFeed.NadoStopped.selector);
-        feed.record();
+        uint256 first = block.timestamp;
+        for (uint256 i; i < 2; i++) {
+            skip(1 hours);
+            assertEq(feed.record(), 1);
+            nado.carryOut();
+            assertEq(feed.record(), 1);
+            assertEq(feed.checkedAt(), block.timestamp, "still the same price, which is true");
+        }
+        (,,, uint256 at,) = feed.latestRoundData();
+        assertEq(at, first, "but not a new one");
         // Something else moved, so Nado is alive and an unchanged price is a real one.
         nado.set(4, 1_500e18);
         assertEq(feed.record(), 2);
@@ -139,7 +143,9 @@ contract NadoFeedTest is Test {
         for (uint256 i; i < 8; i++) {
             prices[i] = int128(bound(prices[i], 1e10, type(int128).max));
             // Two equal prices in a row share a round, so keep them apart here.
-            if (prices[i] / 1e10 == (i == 0 ? int128(50_000e8) : prices[i - 1] / 1e10)) prices[i] ^= int128(1) << 40;
+            if (prices[i] / 1e10 == (i == 0 ? int128(50_000e8) : prices[i - 1] / 1e10)) {
+                prices[i] += prices[i] > type(int128).max - 1e10 ? -int128(1e10) : int128(1e10);
+            }
             skip(waits[i]);
             _record(prices[i]);
             at[i] = block.timestamp;
@@ -189,15 +195,15 @@ contract NadoFeedTest is Test {
                 int128 next = 50_000e18 + int128(int256(seed >> 30 & 3)) * 1e18;
                 if (next != price) (price, written) = (next, block.timestamp);
                 nado.set(2, next);
-            } else {
+            } else if (seed >> 50 & 1 == 0) {
                 nado.set(4, 1e18);
-            }
+            } // and otherwise Nado writes nothing at all
             if (seed >> 40 & 1 == 0) continue;
             feed.record();
             (, int256 answer, uint256 writtenAfter, uint256 at,) = feed.latestRoundData();
             assertEq(answer, price / 1e10);
             assertLe(writtenAfter, written);
-            assertGt(at + feed.REFRESH(), block.timestamp);
+            assertLe(at, block.timestamp);
         }
     }
 }
@@ -215,8 +221,7 @@ contract NadoFeedOnInkTest is Test {
             (, int256 answer,, uint256 at,) = feed.latestRoundData();
             assertGt(answer, 0);
             assertEq(at, block.timestamp);
-            vm.expectRevert(NadoFeed.NadoStopped.selector);
-            feed.record();
+            assertEq(feed.record(), 1);
         }
     }
 }

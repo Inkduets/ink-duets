@@ -3,7 +3,7 @@ import { challengesAbi } from "./abi.ts";
 import { config, message, pub, send } from "./chain.ts";
 import { markets, reader, status as chain } from "./desk.ts";
 import { REFUND_WAIT } from "./config.ts";
-import { START_MARGIN } from "./feeds.ts";
+import { marginEnd } from "./feeds.ts";
 import { inForce, priceProof } from "./rounds.ts";
 
 export const challenges = { address: config.challenges, abi: challengesAbi } as const;
@@ -83,9 +83,9 @@ async function step(c: Challenge) {
   const feed = reader(m.betFeed.address);
   const latest = await feed.latest();
   if (c.status === "starting") {
-    const before = await inForce(c.phase, c.acceptedAt + START_MARGIN, latest, feed.get);
+    const before = await inForce(c.phase, marginEnd(c), latest, feed.get);
     const first = await feed.get(before + 1n);
-    if (first.updatedAt && first.updatedAt <= c.acceptedAt + START_WINDOW && first.observedAt > c.acceptedAt) return call("start", first.id);
+    if (first.updatedAt && first.updatedAt <= c.acceptedAt + START_WINDOW && first.observedAt >= marginEnd(c)) return call("start", first.id);
     return chain.now > c.acceptedAt + START_WINDOW ? call("refund", [before]) : undefined;
   }
   const { rounds, price } = await priceProof(c.phase, c.endsAt!, m.betMaxAge, latest, feed.get);

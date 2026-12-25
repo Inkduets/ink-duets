@@ -5,7 +5,7 @@ import { deskAbi, feedAbi, hubAbi, multicallAbi, nadoFeedAbi, oldDeskAbi } from 
 import { account, config, hedger, quoter, desk, message, MULTICALL, pub, push, send } from "./chain.ts";
 import { challenges, type Challenge } from "./challenges.ts";
 import * as cfg from "./config.ts";
-import { ending, feedDue, recordDue, type Feed } from "./feeds.ts";
+import { ending, feedDue, marginEnd, recordDue, type Feed } from "./feeds.ts";
 import { hedgeBehind, hedgeOrder, optionValue, targetPosition, type OpenOption } from "./hedge.ts";
 import * as nado from "./nado.ts";
 import { inForce, phaseOf, priceProof, type Round } from "./rounds.ts";
@@ -317,15 +317,17 @@ export async function recordNadoPrices(bets: Challenge[]) {
 
 /**
  * In the last seconds before something ends, copies the price every second without waiting for the one before.
- * Otherwise the last copy would be made by whoever gains from it.
+ * Otherwise the last copy would be made by whoever gains from it. The same goes for the margin before a bet starts: a
+ * price written inside it must be copied inside it.
  */
 export async function recordLastSeconds(bets: Challenge[]) {
   const now = status.now + (wall() - status.seenAt);
   const last = new Set<Address>();
+  const margins = (m: Market) => bets.filter((b) => b.marketId === m.id && b.status === "starting").map(marginEnd);
   for (const m of markets) {
     const ends = endsOn(m, bets);
     if (m.feed.kind === "nado" && ending(now, ends.options)) last.add(m.feed.address);
-    if (m.betFeed.kind === "nado" && ending(now, ends.bets)) last.add(m.betFeed.address);
+    if (m.betFeed.kind === "nado" && ending(now, [...ends.bets, ...margins(m)])) last.add(m.betFeed.address);
   }
   if (last.size) await push({ ...records(last), gas: recordGas(last.size) });
 }

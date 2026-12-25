@@ -226,8 +226,8 @@ contract Challenges is Payouts {
         uint256 answer;
         uint256 observedAt;
         (answer, observedAt, at) = feed.read(roundId, block.timestamp > from + PriceRounds.LAST_RESORT);
-        // The feed must also have looked at the market after the bet was accepted.
-        if (at != 0 && at <= c.acceptedAt + START_WINDOW && observedAt > c.acceptedAt) price = answer;
+        // The feed must also have looked at the market after the margin, not only published after it.
+        if (at != 0 && at <= c.acceptedAt + START_WINDOW && observedAt >= from) price = answer;
     }
 
     function _refundBoth(uint256 id, Challenge storage c) private {

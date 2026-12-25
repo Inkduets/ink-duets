@@ -293,7 +293,8 @@ test("Nado's price is copied while selling, before anything ends, and to start a
   assert.equal(recordDue(feed(600), 100, NOW, false, [NOW], []), null, "too late to count");
   assert.equal(recordDue(feed(60), 100, NOW, false, [], [bet(NOW - 5)]), "look", "nobody has looked since they joined");
   assert.equal(recordDue(feed(60, 100, 3), 100, NOW, false, [], [bet(NOW - 5)]), null, "looked at, and too early to start");
-  assert.equal(recordDue(feed(60, 100, 3), 100, NOW, false, [], [bet(NOW - 40)]), "copy");
+  assert.equal(recordDue(feed(60, 100, 11), 100, NOW, false, [], [bet(NOW - 40)]), "look", "nobody has looked since the margin");
+  assert.equal(recordDue(feed(60, 100, 10), 100, NOW, false, [], [bet(NOW - 40)]), "copy", "looked just as it ended");
   assert.equal(recordDue(feed(5, 100, 3), 100, NOW, false, [], [bet(NOW - 40)]), null, "the price that starts it is there");
 });
 

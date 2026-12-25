@@ -221,7 +221,9 @@ try {
   // The server looks at the price at once, which has to happen before the margin of 30 seconds is over.
   const looked = await until("a look at the price", async () => { const at = Number(await pub.readContract({ address: betFeed, abi: nadoFeedAbi, functionName: "checkedAt" })); return at > joined && at; });
   assert.ok(looked < joined + 20, `looked ${looked - joined} seconds after joining`);
-  await skip(35);
+  // The end of the margin has to pass for real as well: the server copies every second around it.
+  await skip(joined + 20 - (await clock()));
+  while ((await clock()) < joined + 34) await wait(0.5);
   const live = await until("starting price", async () => { const c = (await get("challenges"))[0]; return c.status === "live" && c; });
   await shot(b, "2-duel-phone");
   const kept = [await balance(ann.address), await balance(ben.address)];
