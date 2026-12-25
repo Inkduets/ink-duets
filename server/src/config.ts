@@ -3,9 +3,10 @@ import { getAddress, isHex, type Address, type Hex } from "viem";
 
 /** Real money. Set NETWORK=mainnet for it. */
 export const REAL = process.env.NETWORK === "mainnet";
+/** `nado` is its contract that takes deposits, `usd` the dollar it takes. */
 export const NETWORK = REAL
-  ? { id: 57073, name: "Ink", rpc: "https://rpc-gel.inkonchain.com", gateway: "https://gateway.prod.nado.xyz/v1" }
-  : { id: 763373, name: "Ink Sepolia", rpc: "https://rpc-gel-sepolia.inkonchain.com", gateway: "https://gateway.test.nado.xyz/v1" };
+  ? { id: 57073, name: "Ink", rpc: "https://rpc-gel.inkonchain.com", gateway: "https://gateway.prod.nado.xyz/v1", nado: "0x05ec92D78ED421f3D3Ada77FFdE167106565974E", usd: "0x0200C29006150606B650577BBE7B6248F58470c1" } as const
+  : { id: 763373, name: "Ink Sepolia", rpc: "https://rpc-gel-sepolia.inkonchain.com", gateway: "https://gateway.test.nado.xyz/v1", nado: "0x698D87105274292B5673367DEC81874Ce3633Ac2", usd: "0x60F50F902b2E91aef7D6c700Eb22599e297fa86F" } as const;
 export const CHAIN_ID = NETWORK.id;
 export const PAYOUT_MULTIPLE = 5;
 export const MIN_BUDGET = 10;

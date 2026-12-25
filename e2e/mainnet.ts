@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -260,6 +260,26 @@ try {
   await shot(a, "3-cashed-out");
   step(`funded with $1,000, bought VVV, Anthropic and ${zec.market}, closed one early for $${back}`);
 
+  // The owner takes out everything that is free. What is set aside for the two open options has to stay.
+  const home = mkdtempSync(join(tmpdir(), "ink-owner-"));
+  mkdirSync(join(home, ".ink-duets-owner"));
+  writeFileSync(join(home, ".ink-duets-owner/key"), keyOf(owner), { mode: 0o600 });
+  const away = person(9).address;
+  const takeOut = async (...args: string[]) => (await promisify(execFile)("node", ["server/src/take-out.ts", ...args], {
+    cwd: root, encoding: "utf8",
+    env: { ...process.env, HOME: home, NETWORK: "mainnet", OPERATOR_KEY: keyOf(operator), QUOTER_KEY: keyOf(signer), HEDGE_KEY: keyOf(hedger), RPC_URL: RPC, DESK_ADDRESS: desk, CHALLENGES_ADDRESS: bets },
+  })).stdout;
+  const inDesk = await balance(desk);
+  assert.match(await takeOut(), /\$250\.00 is set aside/);
+  await takeOut("reserve", "all", away);
+  assert.equal(await balance(desk), inDesk, "nothing moves without --send");
+  await assert.rejects(takeOut("reserve", String(inDesk), away, "--send"), /can be taken out right now/);
+  await assert.rejects(takeOut("reserve", "all", desk, "--send"), /would be lost/);
+  await takeOut("reserve", "all", away, "--send");
+  assert.equal(await balance(desk), 250);
+  assert.equal(cents(await balance(away)), cents(inDesk - 250));
+  step(`the owner took out $${cents(inDesk - 250)}, and the $250 for open options stayed`);
+
   // Each is decided by Nado's price just before its end.
   for (const [o, id] of [[vvv, 0], [ant, 1]] as const) {
     const before = await balance(ann.address);
@@ -290,6 +310,10 @@ try {
   nadoRuns = true;
   await until("copies resume", async () => (await last()) > stopped);
   step("with Nado stopped no price was copied and no fee was spent, and it went on by itself afterwards");
+
+  await takeOut("reserve", "all", away, "--send");
+  assert.equal(await balance(desk), 0);
+  step("with every option finished the owner took out the rest, to the last cent");
 
   assert.deepEqual(errors, []);
   const bad = log().split("\n").filter((l) => l && !/listening|challenge \d+: |settled option|no new price/.test(l));

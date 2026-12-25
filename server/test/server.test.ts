@@ -64,6 +64,7 @@ test("orders are immediate-or-cancel and never cross the slippage limit", () => 
   assert.equal(subaccount(owner, "test0"), "0x7a5ec2748e9065794491a8d29dcf3f9edb8d7c43746573743000000000000000");
   const p = { owner, limit: 47_911.6, priceIncrement: 10n ** 18n, now: 1_800_000_000_000 } as const;
   const buy = buildOrder({ ...p, amount: 1n });
+  assert.equal(buildOrder({ ...p, amount: 1n, reduceOnly: true }).appendix, buy.appendix | (1n << 11n));
   const sell = buildOrder({ ...p, amount: -1n });
   assert.equal(buy.priceX18, 47_911n * 10n ** 18n);
   assert.equal(sell.priceX18, 47_912n * 10n ** 18n);

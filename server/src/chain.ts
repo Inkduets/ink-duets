@@ -11,7 +11,7 @@ export const quoter = privateKeyToAccount(config.quoterKey);
 export const hedger = privateKeyToAccount(config.hedgeKey);
 /** The same address on every network. */
 export const MULTICALL: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
-const chain = defineChain({
+export const chain = defineChain({
   id: NETWORK.id,
   name: NETWORK.name,
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },

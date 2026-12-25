@@ -4,8 +4,7 @@ import { settled } from "./abi.ts";
 import { NETWORK, REAL } from "./config.ts";
 
 // Deposits dollars from this wallet into its own account on Nado. On the test network it mints them first.
-const ENDPOINT = REAL ? "0x05ec92D78ED421f3D3Ada77FFdE167106565974E" : "0x698D87105274292B5673367DEC81874Ce3633Ac2";
-const USD = REAL ? "0x0200C29006150606B650577BBE7B6248F58470c1" : "0x60F50F902b2E91aef7D6c700Eb22599e297fa86F";
+const { nado: ENDPOINT, usd: USD } = NETWORK;
 if (REAL && !process.argv[2]) throw new Error("say how many dollars, for example: pnpm fund-hedge:mainnet 200");
 const amount = BigInt(Math.round(Number(process.argv[2] ?? 10_000) * 1e6));
 const rpc = process.env.RPC_URL || NETWORK.rpc;

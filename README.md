@@ -31,7 +31,7 @@ pnpm deploy:mainnet --broadcast      # real: add the two addresses it prints to 
 pnpm build && pnpm start:mainnet
 ```
 
-It opens with an empty reserve: every price is shown, people can bet against each other, and nothing is sold. Buying opens by itself once the options contract holds USDT0 and the hedge account on Nado is funded (`pnpm fund-hedge:mainnet 200` moves dollars from the hedge wallet to Nado). Nado takes no order under $100, so very small sales stay unhedged. The `Dockerfile` runs the server. Give it the lines of `.env.mainnet`, never the owner's key, and never run two servers with the same keys.
+It opens with an empty reserve: every price is shown, people can bet against each other, and nothing is sold. Buying opens by itself once the options contract holds USDT0 and the hedge account on Nado is funded (`pnpm fund-hedge:mainnet 200` moves dollars from the hedge wallet to Nado). Nado takes no order under $100, so very small sales stay unhedged. `pnpm take-out:mainnet` shows how much can be taken back out of the reserve and Nado, and does it when told `--send`. The `Dockerfile` runs the server. Give it the lines of `.env.mainnet`, never the owner's key, and never run two servers with the same keys.
 
 To replace the contracts while options are still open, move the old address to `OLD_DESK_ADDRESS` in `.env` before deploying. The server then hedges and pays out both until you remove it. It can look after one replaced contract at a time, of the version before this one.
 

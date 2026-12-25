@@ -117,8 +117,9 @@ export async function positions(gateway: string, owner: Address): Promise<Map<nu
 }
 
 const IOC = 1n | (1n << 9n);
+const REDUCE_ONLY = 1n << 11n;
 
-export function buildOrder(p: { owner: Address; amount: bigint; limit: number; priceIncrement: bigint; now: number }) {
+export function buildOrder(p: { owner: Address; amount: bigint; limit: number; priceIncrement: bigint; now: number; /** Never opens or turns a position. */ reduceOnly?: boolean }) {
   const raw = BigInt(Math.round(p.limit * 1e6)) * 10n ** 12n;
   // Round towards the spot price so the slippage limit is never exceeded.
   const down = (raw / p.priceIncrement) * p.priceIncrement;
@@ -129,7 +130,7 @@ export function buildOrder(p: { owner: Address; amount: bigint; limit: number; p
     amount: p.amount,
     expiration: BigInt(Math.floor(p.now / 1000) + 60),
     nonce: (BigInt(p.now + 10_000) << 20n) + BigInt(randomInt(1 << 20)),
-    appendix: IOC,
+    appendix: p.reduceOnly ? IOC | REDUCE_ONLY : IOC,
   };
 }
 
@@ -172,4 +173,37 @@ export async function placeOrder(
     },
   });
   return r.data.digest;
+}
+
+const withdrawalTypes = {
+  WithdrawCollateralV2: [
+    { name: "sender", type: "bytes32" },
+    { name: "productId", type: "uint32" },
+    { name: "amount", type: "uint128" },
+    { name: "nonce", type: "uint64" },
+    { name: "sendTo", type: "address" },
+    { name: "appendix", type: "uint128" },
+  ],
+} as const;
+
+/** Most that can leave the account without borrowing, after the fee, and that fee. In dollars with 6 decimals. */
+export async function withdrawable(gateway: string, owner: Address): Promise<{ most: bigint; fee: bigint }> {
+  const { data } = await post(`${gateway}/query`, { type: "max_withdrawable", product_id: 0, sender: subaccount(owner), spot_leverage: "false", dynamic_fee: "true" });
+  const most = BigInt(data.max_withdrawable) / 10n ** 12n;
+  return { most: most > 0n ? most : 0n, fee: BigInt(data.fee_x18 ?? 0) / 10n ** 12n };
+}
+
+/** Sends dollars from the account on Nado straight to any wallet. Nado pays the network fee and takes at most $1. */
+export async function withdraw(gateway: string, endpoint: Address, account: PrivateKeyAccount, amount: bigint, sendTo: Address): Promise<void> {
+  const nonce = BigInt((await post(`${gateway}/query`, { type: "nonces", address: account.address })).data.tx_nonce);
+  const tx = { sender: subaccount(account.address), productId: 0, amount, nonce, sendTo, appendix: 0n };
+  const signature = await account.signTypedData({
+    domain: { name: "Nado", version: "0.0.1", chainId: CHAIN_ID, verifyingContract: endpoint },
+    types: withdrawalTypes,
+    primaryType: "WithdrawCollateralV2",
+    message: tx,
+  });
+  await post(`${gateway}/execute`, {
+    withdraw_collateral_v2: { tx: { ...tx, amount: String(amount), nonce: String(nonce), appendix: "0" }, signature, spot_leverage: false },
+  });
 }
