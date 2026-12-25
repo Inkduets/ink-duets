@@ -20,7 +20,7 @@ export function SimpleShell({ page, state, account, connect, children }: ShellPr
   return (
     <>
       <header>
-        <a class="brand" href="#/"><Seal size={34} class="filled" />Ink Duets</a>
+        <a class="brand" href="#/"><Seal size={34} class="filled" />Duets</a>
         <nav aria-label="Main">
           {PAGES.map(([id, label]) => <a key={id} href={`#/${id}`} aria-current={(PARENT[page] ?? page) === id ? "page" : undefined}>{label}</a>)}
         </nav>

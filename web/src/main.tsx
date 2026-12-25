@@ -62,7 +62,7 @@ function ProShell({ page, market, state, account, connect, children }: ShellProp
   return (
     <div class="shell">
       <aside>
-        <a class="brand" href="#/"><Seal size={26} class="filled" /><span>Ink Duets</span></a>
+        <a class="brand" href="#/"><Seal size={26} class="filled" /><span>Duets</span></a>
         <nav aria-label="Main">
           {PAGES.map(([id, label]) => <a key={id} href={`#/${id}`} title={label} aria-current={(PARENT[page] ?? page) === id ? "page" : undefined}><Icon name={id} /><span>{label}</span></a>)}
         </nav>
@@ -101,7 +101,7 @@ function App() {
   const connect = () => setChoosing(true);
 
   useEffect(() => {
-    document.title = page === "trade" && market ? `${market.symbol} ${price(market.spot)} · Ink Duets` : "Ink Duets";
+    document.title = page === "trade" && market ? `${market.symbol} ${price(market.spot)} · Duets` : "Duets";
   }, [page, market?.symbol, market?.spot]);
 
   // The launch page always wears the dark look. Done here so that nothing is ever drawn in the wrong one.

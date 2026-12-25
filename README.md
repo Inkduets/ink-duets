@@ -1,4 +1,4 @@
-# Ink Duets
+# Duets
 
 Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on Ink. The contracts that hold the money were checked three times by IMD's audit service, which is no promise that nothing is wrong with them. `NadoFeed.sol` is newer: two more checks found four medium problems in how it is used, which are fixed, and the attacks they came with are now tests.
 
