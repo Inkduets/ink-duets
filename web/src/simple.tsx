@@ -133,7 +133,7 @@ export function SimpleTrade({ state, market, account, mine, bought, connect }: T
           <legend><label for="budget">You spend</label></legend>
           <div class="money"><span>$</span><input id="budget" type="number" inputMode="decimal" min={state.minBudget} max={state.maxBudget} step="any" required value={budget} onInput={(e) => setBudget(e.currentTarget.value)} /></div>
           <div class="choices small">
-            {[10, 25, 50, 100, 200].filter((v) => v >= state.minBudget && v <= state.maxBudget).map((v) => (
+            {[5, 10, 25, 50, 100, 200].filter((v) => v >= state.minBudget && v <= state.maxBudget).map((v) => (
               <button key={v} type="button" aria-pressed={spend === v} onClick={() => setBudget(String(v))}>${v}</button>
             ))}
           </div>

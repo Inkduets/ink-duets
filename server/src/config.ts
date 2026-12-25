@@ -9,7 +9,7 @@ export const NETWORK = REAL
   : { id: 763373, name: "Ink Sepolia", rpc: "https://rpc-gel-sepolia.inkonchain.com", gateway: "https://gateway.test.nado.xyz/v1", nado: "0x698D87105274292B5673367DEC81874Ce3633Ac2", usd: "0x60F50F902b2E91aef7D6c700Eb22599e297fa86F" } as const;
 export const CHAIN_ID = NETWORK.id;
 export const PAYOUT_MULTIPLE = 5;
-export const MIN_BUDGET = 10;
+export const MIN_BUDGET = 5;
 export const MAX_BUDGET = REAL ? 50 : 200;
 export const DAYS = [1, 2, 3, 4, 5, 7];
 export const QUOTE_SECONDS = 45;
