@@ -149,7 +149,7 @@ try {
   await a.getByRole("link", { name: /^Launch Pro/ }).first().click();
   await a.locator(".chain").waitFor({ timeout: 30_000 });
   await a.goto(`${SITE}/#/`);
-  await a.getByRole("link", { name: /^Launch Simple/ }).first().click();
+  await a.getByRole("link", { name: /^Launch Basic/ }).first().click();
   await a.waitForURL(/#\/trade$/);
   await a.locator(".markets").waitFor({ timeout: 30_000 });
   assert.equal(await a.locator(".chain").count(), 0, "Simple has no chain");
@@ -210,7 +210,7 @@ try {
   await a.getByText(/^SOL .* Put$/).first().waitFor({ timeout: 30_000 });
   step(`bought the SOL ${strike} put from the chain in Pro`);
   await shot(a, "3-portfolio-pro");
-  await a.getByRole("button", { name: "Simple", exact: true }).click();
+  await a.getByRole("button", { name: "Basic", exact: true }).click();
   await a.locator(".table tr", { hasText: "SOL" }).filter({ hasText: "Down" }).first().waitFor({ timeout: 30_000 });
   await a.locator("header .wallet").waitFor();
   await a.reload();

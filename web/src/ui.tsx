@@ -46,11 +46,11 @@ export function Tabs<T extends string | number>({ label, items, value, set, clas
   );
 }
 
-const LOOKS: [Look, string][] = [["simple", "Simple"], ["pro", "Pro"]];
+const LOOKS: [Look, string][] = [["simple", "Basic"], ["pro", "Pro"]];
 /** Changes the whole app from one look to the other, on the same page. */
 export function LookSwitch({ class: c }: { class: string }) {
   const { look, setLook } = useLook();
-  return <Tabs label="Simple or Pro" class={c} items={LOOKS} value={look} set={setLook} />;
+  return <Tabs label="Basic or Pro" class={c} items={LOOKS} value={look} set={setLook} />;
 }
 
 /** Says "protected" only when the position held is close to the one wanted. */

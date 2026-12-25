@@ -22,7 +22,7 @@ function Mountains() {
 }
 
 const POINTS: [IconName, string, string][] = [
-  ["trade", "Simple or Pro", "Simple asks up or down, and for how long. Pro shows every strike with its bid, ask, volatility and Greeks. Switch whenever you like."],
+  ["trade", "Basic or Pro", "Basic asks up or down, and for how long. Pro shows every strike with its bid, ask, volatility and Greeks. Switch whenever you like."],
   ["reserve", "Payouts locked up front", "The contract sets aside your top payout when you buy, and sends it to your wallet at expiry."],
   ["markets", "Hedged on Nado", "Live prices and the order book come from Nado, the exchange on Ink where we hedge what we sell."],
   ["challenges", "Bet against a friend", "Pick a market, a side and when it ends, then share the link. The winner takes both stakes."],
@@ -33,8 +33,8 @@ function Launch({ about }: { about?: boolean }) {
   const { setLook } = useLook();
   return (
     <div class="launch">
-      <a class={`solid${about ? " large" : ""}`} href="#/trade" onClick={() => setLook("simple")}>Launch Simple{about && <small>Up or down, that's it</small>}</a>
-      <a class={`quiet${about ? " large" : ""}`} href="#/trade" onClick={() => setLook("pro")}>Launch Pro{about && <small>Full chain and Greeks</small>}</a>
+      <a class={`solid${about ? " large" : ""}`} href="#/trade" onClick={() => setLook("simple")}>Launch Basic Interface</a>
+      <a class={`quiet${about ? " large" : ""}`} href="#/trade" onClick={() => setLook("pro")}>Launch Pro Interface</a>
     </div>
   );
 }
@@ -53,7 +53,7 @@ export function Landing({ state }: { state: State | null }) {
       <section class="hero">
         <Mountains />
         <h1>Options on Ink,<br />hedged on Nado.</h1>
-        <p class="lead">Buy calls and puts on Bitcoin, Ethereum, stocks and gold. You always know the most you can lose before you buy.</p>
+        <p class="lead">Buy calls and puts on Bitcoin, Ethereum, stocks and gold.</p>
         <Launch about />
         <p class="fine">One app, one wallet, the same options and prices in both.</p>
         {state && <p class="fine">{network(state).label}</p>}

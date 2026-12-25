@@ -204,7 +204,7 @@ try {
   await a.goto(`${SITE}/#/how`);
   await a.getByText("Nado writes its prices on Ink").waitFor({ timeout: 30_000 });
   assert.equal(await a.getByText(/test network|fake money|Sepolia/i).count(), 0, "no test wording");
-  await a.getByRole("button", { name: "Simple", exact: true }).click();
+  await a.getByRole("button", { name: "Basic", exact: true }).click();
   step("both versions say why nothing can be bought yet");
 
   // A bet between two people needs no reserve.

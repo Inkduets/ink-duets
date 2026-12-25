@@ -275,13 +275,13 @@ dialog::backdrop { background: rgb(5 4 9 / 0.75); }
 .landing { display: flex; flex-direction: column; min-height: 100vh; }
 .landing > * { padding-inline: max(20px, calc((100vw - 1180px) / 2)); }
 .landing header { display: flex; align-items: center; gap: 28px; height: 72px; position: relative; z-index: 2; }
-.landing header nav { display: flex; gap: 26px; margin: 0 auto; } .landing header nav a { color: var(--dim); text-decoration: none; } .landing header nav a:hover { color: var(--text); }
+.landing header nav { white-space: nowrap; display: flex; gap: 26px; margin: 0 auto; } .landing header nav a { color: var(--dim); text-decoration: none; } .landing header nav a:hover { color: var(--text); }
 .landing .brand { font-size: 23px; }
 .hero { position: relative; margin-top: -72px; padding-block: clamp(150px, 21vh, 210px) 250px; display: grid; justify-items: center; text-align: center; gap: 20px; isolation: isolate; }
 .hero h1 { font: 800 clamp(42px, 6.2vw, 82px)/1.04 var(--serif); letter-spacing: -0.03em; }
 .hero .lead { font-size: 18px; max-width: 52ch; color: #c6c2d4; }
 .launch { display: flex; gap: 10px; }
-.launch .large { display: grid; place-content: center; text-align: center; min-width: 210px; min-height: 66px; line-height: 1.3; } .launch small { font-weight: 400; font-size: 13px; color: inherit; opacity: 0.8; }
+.launch .large { display: grid; place-content: center; text-align: center; min-width: 210px; min-height: 66px; line-height: 1.3; }
 .mountains { position: absolute; inset: 22% 0 0; z-index: -1; mask-image: linear-gradient(#000 60%, transparent 98%); opacity: 0.85; }
 .preview { margin: -190px auto 0; width: min(1180px, calc(100vw - 40px)); padding: 0 !important; background: var(--panel); border: 1px solid #3a3746; border-radius: 10px; overflow: hidden; box-shadow: 0 0 90px -10px rgb(157 134 255 / 0.35); container: desk / inline-size; position: relative; }
 .preview .chain { max-height: 400px; overflow: hidden; }
@@ -318,7 +318,7 @@ dialog::backdrop { background: rgb(5 4 9 / 0.75); }
   .market-bar { gap: 14px; } .market-bar dl { margin-left: 0; }
   .sides-head span { font-size: 12.5px; }
   .duel, .points { grid-template-columns: minmax(0, 1fr); }
-  .landing header { gap: 12px; } .landing header nav { display: none; } .landing header .launch { display: none; } .launch .large { min-width: 0; padding: 0 16px; }
+  .landing header { gap: 12px; } .landing header nav { display: none; } .landing header .launch { display: none; } .launch { display: grid; } .launch .large { min-width: 0; padding: 0 24px; }
   .hero { padding-bottom: 230px; }
   .page, .bet { padding: 16px 12px 40px; } .bet-head { gap: 12px; } .bet-foot { flex-direction: column; align-items: stretch; } .bet-foot .cash-out { flex: none; }
   .corners { grid-template-columns: 1fr 1fr; gap: 10px; } .pot { grid-area: 1 / 1 / auto / -1; }
