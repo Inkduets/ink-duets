@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { encodeFunctionData, type Address } from "viem";
+import { decodeFunctionResult, encodeFunctionData, type Address } from "viem";
 import { cappedGreeks, YEAR_SECONDS } from "../../engine/src/pricing.ts";
 import { deskAbi, feedAbi, hubAbi, multicallAbi, nadoFeedAbi, oldDeskAbi } from "./abi.ts";
 import { account, config, hedger, quoter, desk, message, MULTICALL, pub, push, send } from "./chain.ts";
 import { challenges, type Challenge } from "./challenges.ts";
 import * as cfg from "./config.ts";
-import { ending, feedDue, marginEnd, recordDue, type Feed } from "./feeds.ts";
+import { ending, feedDue, marginEnd, recordDue, type Feed, type Why } from "./feeds.ts";
 import { hedgeBehind, hedgeOrder, optionValue, targetPosition, type OpenOption } from "./hedge.ts";
 import * as nado from "./nado.ts";
 import { inForce, phaseOf, priceProof, type Round } from "./rounds.ts";
@@ -297,8 +297,9 @@ const recordGas = (count: number) => 80_000n + 200_000n * BigInt(count);
 
 /** Copies Nado's prices to the network when something depends on them. Anyone may do this, we just do it first. */
 export async function recordNadoPrices(bets: Challenge[]) {
-  const due = new Map<Feed, "look" | "copy">();
-  const add = (f: Feed, why: "look" | "copy" | null) => { if (f.kind === "nado" && why && due.get(f) !== "look") due.set(f, why); };
+  const due = new Map<Feed, Why>();
+  const rank = { look: 3, copy: 2, start: 1 };
+  const add = (f: Feed, why: Why | null) => { if (f.kind === "nado" && why && rank[why] > (due.has(f) ? rank[due.get(f)!] : 0)) due.set(f, why); };
   for (const m of markets) {
     if (!m.spotAt) continue;
     const ends = endsOn(m, bets);
@@ -307,9 +308,14 @@ export async function recordNadoPrices(bets: Challenge[]) {
   }
   if (!due.size) return;
   const wanted = [...due];
-  const { result } = await pub.simulateContract({ ...records(wanted.map(([f]) => f.address)), account });
+  // Each copy, and right after it the price that is then the latest.
+  const call = records(wanted.map(([f]) => f.address));
+  const latest = encodeFunctionData({ abi: feedAbi, functionName: "latestRoundData" });
+  const { result: both } = await pub.simulateContract({ ...call, args: [call.args[0].flatMap((c) => [c, { ...c, callData: latest }])], account });
+  const result = both.filter((_, i) => i % 2 === 0);
+  const changed = (i: number) => Number(decodeFunctionResult({ abi: feedAbi, functionName: "latestRoundData", data: both[2 * i + 1].returnData })[1]) / 1e8 !== wanted[i][0].price;
   // A look at a price that has not changed makes no new round, and is only paid for when somebody needs it.
-  const good = wanted.filter(([f, why], i) => result[i].success && (why === "look" || BigInt(result[i].returnData) > f.round));
+  const good = wanted.filter(([f, why], i) => result[i].success && (why === "look" || (BigInt(result[i].returnData) > f.round && (why === "copy" || changed(i)))));
   if (good.length) await send({ ...records(good.map(([f]) => f.address)), gas: recordGas(good.length) });
   const refused = result.filter((r) => !r.success).length;
   if (refused) throw new Error(`Nado gave no new price for ${refused} of ${wanted.length} markets`);

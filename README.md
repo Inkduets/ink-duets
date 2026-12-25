@@ -51,7 +51,7 @@ pnpm run fetch && pnpm backtest BTC
 - Options on stocks and gold end only between 15:00 and 20:00 UTC, Monday to Friday. Single stocks are not sold across the weeks in which companies report results. `server/src/calendar.ts` holds the holidays and has to be extended before 2028.
 
 - On mainnet the prices are Nado's own oracle prices, which it writes to its contract on Ink. They carry no time, so `NadoFeed.record()` copies each new one into a round stamped with the block time. Anyone may call it. The server does so while options are for sale, right after someone joins a bet, and every second just before anything ends.
-- A bet between two people on those prices starts at the first price that Nado is known to have written at least 30 seconds after the second person joined. In a quiet market that can take a while.
+- A bet between two people on those prices starts at the first price that Nado is known to have written at least 30 seconds after the second person joined. In a quiet market that can take a while. `Challenges` must not be given a Chainlink feed: those report the time a price was observed, some seconds before it was published, and a bet whose first price was observed too early never starts and is refunded.
 
 ## Known limits of the contracts
 

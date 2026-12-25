@@ -259,7 +259,8 @@ contract Challenges is Payouts {
 
     // ----------------------------------------------------------------- owner
 
-    /// @param feed A standard Chainlink proxy, never an SVR one. See PriceRounds.
+    /// @param feed A NadoFeed. Not a Chainlink proxy: those observe a price some seconds before they publish it, so
+    /// the first round after the margin may not start a bet, which is then only refunded. See PriceRounds.
     /// @dev A market's feed can never be changed, so running bets cannot be repriced by the owner.
     function addMarket(IPriceFeed feed, uint32 maxPriceAge) external onlyOwner returns (uint256 marketId) {
         if (feed.decimals() != 8 || maxPriceAge == 0) revert BadConfig();

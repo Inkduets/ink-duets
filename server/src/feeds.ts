@@ -38,18 +38,21 @@ export function feedDue(feed: Feed, spot: number, now: number, forOptions: boole
 const starting = (feed: Feed, now: number, bets: Challenge[]) =>
   bets.some((b) => b.status === "starting" && now > b.acceptedAt + START_MARGIN && feed.at <= b.acceptedAt + START_MARGIN);
 
+export type Why = "look" | "copy" | "start";
+
 /**
  * What Nado's price needs on the network now. "look": somebody must look at it, changed or not, so that the next one
  * is known to be newer than a bet. "copy": a changed price should be copied. `selling` keeps it fresh enough to sell
  * on. `ends` are the moments at which options and running bets in this market finish: the last copy decides them.
+ * "start": as "copy", but only for a bet that waits for a new price. An old price copied again would use up its start.
  */
-export function recordDue(feed: Feed, spot: number, now: number, selling: boolean, ends: number[], bets: Challenge[]): "look" | "copy" | null {
+export function recordDue(feed: Feed, spot: number, now: number, selling: boolean, ends: number[], bets: Challenge[]): Why | null {
   const checked = feed.checkedAt ?? 0;
   // Once at first, so that an old copy is renewed early, and once after the margin, so that the next price can start it.
   if (bets.some((b) => b.status === "starting" && (checked <= b.acceptedAt || (now >= marginEnd(b) && checked < marginEnd(b))))) return "look";
   if (selling && (Math.abs(feed.price / spot - 1) > cfg.RECORD_GAP || now - feed.at >= cfg.PUBLISH_SECONDS)) return "copy";
   if (ends.some((end) => now < end && now >= end - cfg.RECORD_BEFORE_END)) return "copy";
-  return starting(feed, now, bets) ? "copy" : null;
+  return starting(feed, now, bets) ? "start" : null;
 }
 
 /** Whether something ends, or the margin of a new bet does, within the next few seconds, up to and including the second it ends in. */
