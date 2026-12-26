@@ -105,6 +105,8 @@ export interface Config {
   challenges: Address;
   /** A replaced contract that still has open options to hedge and pay out. */
   oldDesk: Address | null;
+  /** Opens the Reserve page. Without it nobody can. */
+  teamKey: string | null;
   /** Pays network fees and settles. Cannot sign prices or move the reserve if the two below and the owner are separate. */
   key: Hex;
   /** Signs prices. */
@@ -132,6 +134,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!isHex(v) || v.length !== 66) throw new Error(`${name} must be a 32-byte hex key`);
     return v;
   };
+  if (env.TEAM_KEY && env.TEAM_KEY.length < 12) throw new Error("TEAM_KEY must have at least 12 characters");
   const key = secret("OPERATOR_KEY");
   const quoterKey = secret("QUOTER_KEY", REAL ? undefined : key);
   const hedgeKey = secret("HEDGE_KEY", REAL ? undefined : key);
@@ -142,6 +145,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     desk: getAddress(need("DESK_ADDRESS")),
     challenges: getAddress(need("CHALLENGES_ADDRESS")),
     oldDesk: env.OLD_DESK_ADDRESS ? getAddress(env.OLD_DESK_ADDRESS) : null,
+    teamKey: env.TEAM_KEY || null,
     key,
     quoterKey,
     hedgeKey,

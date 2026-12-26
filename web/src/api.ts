@@ -45,8 +45,8 @@ export interface Book { bids: [number, number][]; asks: [number, number][] }
 /** An error whose message is written for the person using the site. */
 export class Plain extends Error {}
 
-export async function api<T>(path: string): Promise<T> {
-  const res = await fetch(`/api/${path}`, { signal: AbortSignal.timeout(20_000) });
+export async function api<T>(path: string, headers?: Record<string, string>): Promise<T> {
+  const res = await fetch(`/api/${path}`, { headers, signal: AbortSignal.timeout(20_000) });
   const body = await res.json().catch(() => null);
   if (!res.ok || body === null) throw new Plain(body?.error ?? "The app is not answering. Trying again.");
   return body;

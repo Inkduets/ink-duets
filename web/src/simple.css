@@ -194,6 +194,7 @@ main > .paper:last-child { flex: 1; }
 .tile > span, .tile small { color: var(--dim); }
 .tile > b { font: 800 34px/1.2 var(--serif); font-variant-numeric: lining-nums; letter-spacing: -0.02em; }
 .tile > b span { font-weight: 800; }
+.team { display: grid; gap: 10px; width: 300px; max-width: 100%; text-align: left; } .team input { width: 100%; min-height: 42px; background: var(--bg); color: var(--text); border: 1px solid currentColor; padding: 0 12px; font-size: 16px; }
 .meter { height: 14px; background: var(--wash); margin-top: 28px; }
 .meter i { display: block; height: 100%; min-width: 4px; background: var(--field); }
 .blank { display: grid; justify-items: start; gap: 16px; }

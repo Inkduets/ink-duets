@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname } from "node:path";
@@ -159,6 +159,9 @@ function state() {
   };
 }
 
+const digest = (s: string) => createHash("sha256").update(s).digest();
+const isTeam = (req: IncomingMessage) => config.teamKey !== null && timingSafeEqual(digest(String(req.headers["x-team-key"] ?? "")), digest(config.teamKey));
+
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2",
 };
@@ -188,6 +191,7 @@ const visitor = (req: IncomingMessage) =>
 const requests = limiter(15, 90);
 const signatures = limiter(2, 20);
 const SIGNED = new Set(["/api/quote", "/api/cashout"]);
+const teamTries = limiter(1, 10);
 
 const server = createServer(async (req, res) => {
   try {
@@ -196,9 +200,12 @@ const server = createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) {
       const who = visitor(req);
       if (!requests(who) || (SIGNED.has(url.pathname) && !signatures(who))) return json(res, 429, { error: "Too many requests, wait a few seconds" });
-      if (!ready) return json(res, 503, { error: "Starting up, try again in a few seconds" });
+      if (!ready && url.pathname !== "/api/team") return json(res, 503, { error: "Starting up, try again in a few seconds" });
     }
     switch (url.pathname) {
+      case "/api/team":
+        if (!teamTries(visitor(req))) return json(res, 429, { error: "Too many tries, wait a few seconds" });
+        return isTeam(req) ? json(res, 200, { ok: true }) : json(res, 401, { error: "Wrong password" });
       case "/api/state": return json(res, 200, state());
       case "/api/quote": return json(res, 200, await quote(url.searchParams));
       case "/api/chain": return json(res, 200, chain(url.searchParams));

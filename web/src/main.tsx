@@ -14,11 +14,12 @@ import { dress, LookContext, saveLook, savedLook, useLook, type Look } from "./l
 import { network } from "./network.ts";
 import { History, HowItWorks, Markets, Portfolio, Reserve } from "./pages.tsx";
 import { SimpleHow, SimplePortfolio, SimpleReserve, SimpleShell, SimpleTrade } from "./simple.tsx";
+import { TeamOnly } from "./team.tsx";
 import { Trade } from "./trade.tsx";
 import { LookSwitch, Move, Seal } from "./ui.tsx";
 import { explain, useAccount, type Account, type Wallet } from "./wallet.ts";
 
-const PAGES: [IconName, string][] = [["trade", "Trade"], ["challenges", "Challenges"], ["portfolio", "Portfolio"], ["history", "History"], ["markets", "Markets"], ["reserve", "Reserve"], ["how", "How it works"]];
+const PAGES: [IconName, string][] = [["trade", "Trade"], ["challenges", "Challenges"], ["portfolio", "Portfolio"], ["history", "History"], ["markets", "Markets"], ["how", "How it works"]];
 /** Pages that belong to one in the menu. */
 const PARENT: Record<string, string> = { bet: "portfolio", challenge: "challenges" };
 
@@ -118,7 +119,7 @@ function App() {
     // Simple keeps finished options on the Portfolio page, and its markets next to the chart.
     : page === "history" ? (simple ? <SimplePortfolio {...own} /> : <History {...own} />)
     : page === "markets" && !simple ? <Markets state={state} />
-    : page === "reserve" ? (simple ? <SimpleReserve state={state} /> : <Reserve state={state} />)
+    : page === "reserve" ? <TeamOnly>{simple ? <SimpleReserve state={state} /> : <Reserve state={state} />}</TeamOnly>
     : page === "how" ? (simple ? <SimpleHow state={state} /> : <HowItWorks state={state} />)
     : simple ? <SimpleTrade {...desk} /> : <Trade {...desk} />;
   const Shell = simple ? SimpleShell : ProShell;

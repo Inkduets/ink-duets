@@ -66,6 +66,7 @@ pnpm run fetch && pnpm backtest BTC
 - An outside audit and legal advice.
 - Separate keys: `OPERATOR_KEY` pays network fees, `QUOTER_KEY` signs prices, `HEDGE_KEY` holds the Nado account, and the owner controls the contracts. On the test network the last two default to the operator. `DeployInk.s.sol` makes the deploying wallet the owner: hand both contracts to a multisig (`transferOwnership`, then `acceptOwnership`) before the reserve holds more than you would leave to a single key.
 - Leave `ALLOW_UNHEDGED` unset, so sales stop when hedging fails.
+- Set `TEAM_KEY` to a long random password. The Reserve page at `#/reserve` is not in the menu and opens only with it.
 - Run the server behind a proxy, with `TRUST_PROXY=1` so that visitors are limited one by one.
 - `RPC_URL` is private to the server. Browsers get `PUBLIC_RPC_URL`.
 - Pass Chainlink's sequencer uptime feed to both contracts, and set each market's sale age just above how often its feed updates.

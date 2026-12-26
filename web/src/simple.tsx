@@ -8,7 +8,7 @@ import { checked, finalPrices, network } from "./network.ts";
 import { LookSwitch, Move, Nado, Page, Protection, Seal, Tile } from "./ui.tsx";
 import type { Account } from "./wallet.ts";
 
-const PAGES = [["trade", "Trade"], ["challenges", "Challenges"], ["portfolio", "Portfolio"], ["reserve", "Reserve"], ["how", "How it works"]] as const;
+const PAGES = [["trade", "Trade"], ["challenges", "Challenges"], ["portfolio", "Portfolio"], ["how", "How it works"]] as const;
 /** Pages that belong to one in the menu, some of which only Pro has. */
 const PARENT: Record<string, string> = { bet: "portfolio", history: "portfolio", challenge: "challenges", markets: "trade" };
 /** The lengths offered here. Pro has more. */
