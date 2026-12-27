@@ -35,7 +35,7 @@ pnpm build && pnpm start:mainnet
 
 It opens with an empty reserve: every price is shown, people can bet against each other, and nothing is sold. Buying opens by itself once the options contract holds USDT0 and the hedge account on Nado is funded (`pnpm fund-hedge:mainnet 200` moves dollars from the hedge wallet to Nado). Nado takes no order under $100, so very small sales stay unhedged. `pnpm take-out:mainnet` shows how much can be taken back out of the reserve and Nado, and does it when told `--send`. The `Dockerfile` runs the server. Give it the lines of `.env.mainnet`, never the owner's key, and never run two servers with the same keys.
 
-To replace the contracts while options are still open, move the old address to `OLD_DESK_ADDRESS` in `.env` before deploying. The server then hedges and pays out both until you remove it. It can look after one replaced contract at a time, and only of the version from before early closing. On mainnet `pnpm replace-desk:mainnet` puts a new options contract in the place of an empty one, with the same markets, feeds and limits; add `--broadcast` to really do it.
+To replace the contracts while options are still open, move the old address to `OLD_DESK_ADDRESS` in `.env` before deploying. The server then hedges and pays out both until you remove it. It can look after one replaced contract at a time: its options, but not its orders. On mainnet `pnpm replace-desk:mainnet` puts a new options contract in the place of an empty one, with the same markets, feeds and limits; add `--broadcast` to really do it. Stop sales on the old one first. The new one starts with sales stopped too. Put the old address in `OLD_DESK_ADDRESS` to keep showing its history.
 
 ## Check it
 
@@ -62,6 +62,8 @@ pnpm run fetch && pnpm backtest BTC
 - Only list Chainlink's standard proxies for its OCR feeds, never SVR proxies. Feeds that refuse single rounds in the middle of a phase, or use up all their gas when they refuse, could leave a bet that nobody closed for 30 days with two outcomes or with none.
 - The same is true if nine feed contracts in a row were replaced and eight of them never answered.
 - An offer to close an option early names the option by its number. If the network rewrote its last blocks and two purchases swapped places, it could pay the wrong one. Offers last 30 seconds and count against `maxDailyBuyBackLoss`, so keep that limit small.
+- An order for a put is held to its strike and breakeven, but a quoter that is wrong or stolen could fill one with a distant breakeven at a size too small to ever pay the most it asks for. The site always sets a close breakeven and a trigger. Whoever calls `placeOrder` directly has to set both: a put order that leaves them at zero accepts any fill.
+- If the dollar token refuses a buyer's wallet, a take profit or stop loss cannot close their option. It then runs to its end, and the payout is kept for them.
 
 ## Before real money
 

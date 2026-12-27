@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 import { chromium, type Page } from "playwright-core";
 import { createPublicClient, createWalletClient, encodeAbiParameters, http, keccak256, numberToHex, parseAbi, toHex, type Address, type Hex } from "viem";
 import { english, generateMnemonic, mnemonicToAccount } from "viem/accounts";
-import { feedAbi, nadoFeedAbi } from "../server/src/abi.ts";
+import { feedAbi, nadoFeedAbi, deskAbi } from "../server/src/abi.ts";
 import * as nado from "../server/src/nado.ts";
 
 const RPC = "http://127.0.0.1:8547";
@@ -147,11 +147,18 @@ try {
   const cost = 10n ** 16n - 3n * 10n ** 15n - (await pub.getBalance({ address: owner.address }));
   // An empty options contract is replaced by a new one with the same markets and feeds.
   await rpc("anvil_setBalance", [owner.address, toHex(10n ** 18n)]);
+  const setPaused = async (address: Address, paused: boolean) => {
+    const hash = await createWalletClient({ account: owner, transport: http(RPC) }).writeContract({ address, abi: parseAbi(["function setPaused(bool)"]), functionName: "setPaused", args: [paused], chain: null });
+    assert.equal((await pub.waitForTransactionReceipt({ hash })).status, "success");
+  };
+  await setPaused(emptyDesk, true);
   const replaced = await promisify(execFile)("forge", ["script", "script/ReplaceDesk.s.sol", "--rpc-url", RPC, "--broadcast", "--slow"], {
     cwd: `${root}contracts`, encoding: "utf8", env: { ...process.env, OWNER_KEY: keyOf(owner), DESK_ADDRESS: emptyDesk },
   });
   const desk = replaced.stdout.match(/DESK_ADDRESS=(0x\w+)/)![1] as Address;
   assert.notEqual(desk, emptyDesk);
+  assert.equal(await pub.readContract({ address: desk, abi: deskAbi, functionName: "paused" }), true, "closed until the owner opens it");
+  await setPaused(desk, false);
   await rpc("evm_setIntervalMining", [1]);
   // The copy asks for far higher fees than Ink does.
   await rpc("anvil_setBalance", [operator.address, toHex(10n ** 18n)]);

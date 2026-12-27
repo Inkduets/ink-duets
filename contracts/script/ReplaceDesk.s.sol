@@ -14,24 +14,21 @@ contract ReplaceDesk is Script {
         OptionsDesk old = OptionsDesk(vm.envAddress("DESK_ADDRESS"));
         uint256 key = vm.envUint("OWNER_KEY");
         require(old.owner() == vm.addr(key), "not the owner's key");
+        // So that nobody can leave an order there while this runs.
+        require(old.paused(), "stop sales on the old contract first");
         require(old.locked() == 0 && old.owedTotal() == 0, "the old contract still owes money");
         // Anyone can send a few cents there. The smallest order is five dollars, so nobody's money can be in it.
         require(old.usd().balanceOf(address(old)) < 1e6, "take the reserve out first, and wait for open orders to end");
 
         vm.startBroadcast(key);
         OptionsDesk desk = new OptionsDesk(old.usd(), vm.addr(key), old.quoter(), old.sequencer(), _limits(old));
-        // First, so that a run that stops halfway leaves nothing open for sale.
+        // Before anything else, and it stays that way: the owner opens sales when everything points to the new one.
         desk.setPaused(true);
         uint256 count = old.marketCount();
         for (uint256 i; i < count; i++) {
             (IPriceFeed feed, uint32 maxPriceAge, uint32 maxSaleAge, bool marketHours, bool open) = old.markets(i);
             desk.addMarket(feed, maxPriceAge, maxSaleAge, marketHours);
             if (!open) desk.setMarketOpen(i, false);
-        }
-        // The old one takes no more orders: nobody would look after them.
-        if (!old.paused()) {
-            old.setPaused(true);
-            desk.setPaused(false);
         }
         vm.stopBroadcast();
         console.log("DESK_ADDRESS=%s", address(desk));

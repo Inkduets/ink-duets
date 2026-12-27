@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { decodeFunctionResult, encodeFunctionData, type Address } from "viem";
+import { decodeFunctionResult, encodeFunctionData, toFunctionSelector, type Address } from "viem";
 import { cappedGreeks, YEAR_SECONDS } from "../../engine/src/pricing.ts";
 import { deskAbi, feedAbi, hubAbi, multicallAbi, nadoFeedAbi, oldDeskAbi } from "./abi.ts";
 import { account, config, hedger, quoter, desk, message, MULTICALL, pub, push, send } from "./chain.ts";
@@ -52,7 +52,9 @@ interface Tracked extends OpenOption {
 export interface Exit { takeAt: number; stopAt: number; stopFloor: number }
 
 export const markets: Market[] = [];
-/** One entry per options contract: the current one, then the one it replaced if that still has options. */
+/** Whether the replaced contract is of the first version, which kept the final prices itself and settles differently. */
+let ancient = false;
+/** One entry per options contract: the current one, then the one it replaced, for its open options and its history. */
 const books = [config.desk, ...(config.oldDesk ? [config.oldDesk] : [])].map((address, i) => ({
   address,
   prefix: i === 0 ? "" : "old-",
@@ -137,10 +139,13 @@ export async function init() {
   })));
   if (config.oldDesk) {
     // Old options are paid from the feeds listed here, so both contracts must agree on them.
-    const old = { address: config.oldDesk, abi: oldDeskAbi } as const;
+    const code = await pub.getCode({ address: config.oldDesk });
+    if (!code) throw new Error("there is no contract at OLD_DESK_ADDRESS");
+    ancient = code.includes(toFunctionSelector("recordPrice(uint256,uint256,uint80)").slice(2));
+    const old = { address: config.oldDesk, abi: ancient ? oldDeskAbi : deskAbi } as const;
     const listed = Number(await pub.readContract({ ...old, functionName: "marketCount" }));
     for (let id = 0; id < listed; id++) {
-      const [feed] = await pub.readContract({ ...old, functionName: "markets", args: [BigInt(id)] });
+      const [feed] = await pub.readContract({ ...old, functionName: "markets", args: [BigInt(id)] } as any) as [Address];
       if (feed !== markets[id].feed.address) throw new Error(`the old contract uses another feed for ${markets[id].symbol}`);
     }
   }
@@ -223,7 +228,7 @@ export async function refreshDesk() {
 
 async function refreshBook(book: (typeof books)[number]) {
   const desk = { address: book.address, abi: deskAbi } as const;
-  const old = book.address === config.oldDesk ? ({ address: book.address, abi: oldDeskAbi } as const) : null;
+  const old = ancient && book.address === config.oldDesk ? ({ address: book.address, abi: oldDeskAbi } as const) : null;
   const { options, opened } = book;
   const count = await pub.readContract({ ...desk, functionName: "optionCount" });
   const unfinished = Array.from({ length: Number(count) }, (_, i) => i).filter((i) => !options[i]?.closed);
@@ -237,7 +242,7 @@ async function refreshBook(book: (typeof books)[number]) {
       let payout: number | null = null;
       let cashedOut = false;
       let exit: Exit | null = null;
-      if (!o.closed && !old) {
+      if (!o.closed && book.address === config.desk) {
         const [takeAt, stopAt, stopFloor] = (await pub.readContract({ ...desk, functionName: "exits", args: [BigInt(i)] })).map((n) => Number(n) / 1e6);
         if (takeAt || stopAt) exit = { takeAt, stopAt, stopFloor };
       }
@@ -414,13 +419,13 @@ export async function settleExpired() {
 }
 
 async function settleOne(o: Tracked) {
-  if (o.desk === config.oldDesk) return settleOld(o);
+  if (ancient && o.desk === config.oldDesk) return settleOld(o);
   const m = markets[o.marketId];
   const feed = reader(m.feed.address);
   const { rounds, price } = await priceProof(o.phase, o.expiry, m.maxPriceAge, await feed.latest(), feed.get);
   if (price === null && status.now <= o.expiry + cfg.REFUND_WAIT) return;
   // The contract checks the proof too, and only refunds when there really is no price.
-  await send({ ...desk, functionName: price === null ? "refund" : "settle", args: [o.id, rounds] });
+  await send({ ...desk, address: o.desk, functionName: price === null ? "refund" : "settle", args: [o.id, rounds] });
   console.log(price === null ? `refunded option ${o.key}` : `settled option ${o.key} at ${Number(price) / 1e8}`);
 }
 
