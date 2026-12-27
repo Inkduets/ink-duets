@@ -17,4 +17,4 @@
 ## Code
 
 - [GitHub](https://github.com/Inkduets/ink-duets)
-- Options contract on Ink (chain 57073): 0x5FDb145d7b36f2FFC34D4c5E716cc430a6592a2d
+- Options contract on Ink (chain 57073): 0x55B6905CdE9e2dc8D8CE9b0Fb57945CA252Bb23B

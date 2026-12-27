@@ -9,7 +9,7 @@ import { Plain, type PracticeBet } from "./home.ts";
  * pay another contract.
  */
 const LIVE = {
-  site: "https://inkduets.xyz", rpc: "https://rpc-gel.inkonchain.com", desk: "0x5FDb145d7b36f2FFC34D4c5E716cc430a6592a2d" as Address,
+  site: "https://inkduets.xyz", rpc: "https://rpc-gel.inkonchain.com", desk: "0x55B6905CdE9e2dc8D8CE9b0Fb57945CA252Bb23B" as Address,
   usd: "0x0200C29006150606B650577BBE7B6248F58470c1" as Address,
 };
 /** For trying it on a private copy of the network. Only ever on this computer. */

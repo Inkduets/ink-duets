@@ -97,7 +97,7 @@ Everything can be read over plain HTTP, with no account or key: see https://inkd
 
 To buy with your own code:
 
-1. `approve` the premium in USDT0 (`0x0200C29006150606B650577BBE7B6248F58470c1`, 6 decimals) for the options contract (`0x5FDb145d7b36f2FFC34D4c5E716cc430a6592a2d`).
+1. `approve` the premium in USDT0 (`0x0200C29006150606B650577BBE7B6248F58470c1`, 6 decimals) for the options contract (`0x55B6905CdE9e2dc8D8CE9b0Fb57945CA252Bb23B`).
 2. `GET /api/quote?market=BTC&side=up&days=3&budget=5&buyer=<your wallet>`. The offer is good for 45 seconds, and only for that wallet.
 3. **Check it before you pay:** the buyer, the direction, the premium, the top payout (five times the premium) and the end time must be what you asked for.
 4. Call `buy(quote, signature)` on the options contract.
