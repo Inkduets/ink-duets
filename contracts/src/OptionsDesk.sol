@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {Payouts} from "./Payouts.sol";
 import {IPriceFeed, PriceRounds} from "./PriceRounds.sol";
@@ -13,7 +14,8 @@ import {IPriceFeed, PriceRounds} from "./PriceRounds.sol";
 /// below. Whoever holds a leaked quoter key can take at most `maxDailyRisk` at once, and as much again
 /// for each day until the key is replaced or sales are paused, plus `maxDailyBuyBackLoss` in the same way
 /// from options sold before, plus what buyers working with the thief once paid for options still open:
-/// buying back at or below the premium is not counted. The owner must be a separate key from the quoter,
+/// buying back at or below the premium is not counted. The thief can also close options that have a stop or a take
+/// profit, for as little as their buyers allowed, and fill orders, on terms their buyers allowed. The owner must be a separate key from the quoter,
 /// because the owner can raise the limits and withdraw the free reserve. The contract does not check this.
 /// Prices use 8 decimals, option size 18 and dollars 6.
 contract OptionsDesk is EIP712, Payouts {
@@ -43,6 +45,8 @@ contract OptionsDesk is EIP712, Payouts {
         uint256 maxPayout;
         uint256 deadline;
         uint256 nonce;
+        /// One more than the id of the order it may fill. Zero for a quote that its buyer uses with `buy`.
+        uint256 forOrder;
     }
 
     /// An offer to close an option early for cash.
@@ -50,6 +54,8 @@ contract OptionsDesk is EIP712, Payouts {
         uint256 id;
         uint256 amount;
         uint256 deadline;
+        /// Whether others than the buyer may use it, when the amount is one the buyer chose with `setExit`.
+        bool forExit;
     }
 
     struct Option {
@@ -82,6 +88,41 @@ contract OptionsDesk is EIP712, Payouts {
         uint256 maxDailyBuyBackLoss;
     }
 
+    /// When an option may be closed without its buyer, in dollars paid out. All zero for never.
+    struct Exit {
+        /// Once it pays this or more.
+        uint80 takeAt;
+        /// Once it pays this or less,
+        uint80 stopAt;
+        /// but not for less than this. Limits what a leaked quoter key can do to the buyer.
+        uint80 stopFloor;
+    }
+
+    /// What a buyer asks for when the price is not right yet. Only a quote signed for this very order can fill it.
+    /// Whether the market has come to `trigger` is for the quoter to judge: here only the terms below are held to.
+    struct OrderTerms {
+        uint16 marketId;
+        bool isCall;
+        /// The order can be filled until then.
+        uint40 goodUntil;
+        /// The option has to run for at least this long after it is bought.
+        uint32 minDuration;
+        uint96 premium;
+        uint96 maxPayout;
+        /// The price at which the buyer gets the premium back: at most this for a call, at least this for a put.
+        uint96 worstBreakEven;
+        /// The market price the buyer waits for. The strike may not be above it for a call, or below it for a put.
+        uint96 trigger;
+    }
+
+    struct Order {
+        address buyer;
+        bool closed;
+        /// One more than the id of the option it became. Zero when it was cancelled or is still waiting.
+        uint64 filledAs;
+        OrderTerms terms;
+    }
+
     /// An amount used up against a daily limit. It drains evenly, so there is no reset to wait for.
     struct Meter {
         uint208 used;
@@ -89,10 +130,16 @@ contract OptionsDesk is EIP712, Payouts {
     }
 
     bytes32 public constant QUOTE_TYPEHASH = keccak256(
-        "Quote(address buyer,uint256 marketId,bool isCall,uint256 strike,uint256 size,uint256 expiry,uint256 premium,uint256 maxPayout,uint256 deadline,uint256 nonce)"
+        "Quote(address buyer,uint256 marketId,bool isCall,uint256 strike,uint256 size,uint256 expiry,uint256 premium,uint256 maxPayout,uint256 deadline,uint256 nonce,uint256 forOrder)"
     );
-    bytes32 public constant BUY_BACK_TYPEHASH = keccak256("BuyBack(uint256 id,uint256 amount,uint256 deadline)");
+    bytes32 public constant BUY_BACK_TYPEHASH =
+        keccak256("BuyBack(uint256 id,uint256 amount,uint256 deadline,bool forExit)");
     uint256 private constant BPS = 10_000;
+    /// Smallest and shortest order, in line with what is on sale. An order can be cancelled at once, so this does
+    /// not make many of them expensive.
+    uint256 public constant MIN_ORDER = 5e6;
+    uint256 public constant MIN_ORDER_WAIT = 1 hours;
+    uint256 public constant MAX_ORDER_WAIT = 31 days;
     /// strike decimals (8) + size decimals (18) - dollar decimals (6)
     uint256 private constant PAYOUT_SCALE = 1e20;
 
@@ -104,6 +151,9 @@ contract OptionsDesk is EIP712, Payouts {
     /// Dollars set aside for open options. Never withdrawable by the owner.
     uint256 public locked;
 
+    /// Dollars that wait in open orders. They belong to the buyers and are never part of the reserve.
+    uint256 public waiting;
+
     Market[] public markets;
     Option[] private _options;
     mapping(uint256 marketId => uint256) public lockedIn;
@@ -112,6 +162,8 @@ contract OptionsDesk is EIP712, Payouts {
     mapping(bytes32 digest => bool) public quoteUsed;
     /// What the buyer was paid for closing early. Zero for options that ran to the end.
     mapping(uint256 id => uint256) public cashedOut;
+    mapping(uint256 id => Exit) public exits;
+    Order[] private _orders;
     Meter private _risk;
     Meter private _buyBackLoss;
 
@@ -124,6 +176,10 @@ contract OptionsDesk is EIP712, Payouts {
     event Bought(uint256 indexed id, address indexed buyer, uint256 indexed marketId, uint256 premium);
     event Settled(uint256 indexed id, address indexed buyer, uint256 price, uint256 payout);
     event CashedOut(uint256 indexed id, address indexed buyer, uint256 amount);
+    event ExitSet(uint256 indexed id, uint256 takeAt, uint256 stopAt, uint256 stopFloor);
+    event OrderPlaced(uint256 indexed orderId, address indexed buyer, uint256 indexed marketId, uint256 premium);
+    event OrderFilled(uint256 indexed orderId, uint256 indexed id);
+    event OrderCancelled(uint256 indexed orderId);
     event Refunded(uint256 indexed id, address indexed buyer, uint256 premium);
 
     error BuyingPaused();
@@ -154,8 +210,17 @@ contract OptionsDesk is EIP712, Payouts {
 
     /// @notice Buys the option described by a signed quote. Works for the quoted buyer only.
     function buy(Quote calldata q, bytes calldata signature) external nonReentrant returns (uint256 id) {
-        if (paused) revert BuyingPaused();
         if (msg.sender != q.buyer) revert NotBuyer();
+        if (q.forOrder != 0) revert BadTerms();
+        id = _sell(q, signature);
+        usd.safeTransferFrom(q.buyer, address(this), q.premium);
+        _requireCovered();
+    }
+
+    /// @dev Checks a quote and writes the option down. The caller brings the premium and then has to call
+    /// `_requireCovered`.
+    function _sell(Quote calldata q, bytes calldata signature) private returns (uint256 id) {
+        if (paused) revert BuyingPaused();
         if (block.timestamp > q.deadline) revert QuoteExpired();
         bytes32 digest = quoteDigest(q);
         if (quoteUsed[digest]) revert QuoteAlreadyUsed();
@@ -184,9 +249,15 @@ contract OptionsDesk is EIP712, Payouts {
             })
         );
         emit Bought(id, q.buyer, q.marketId, q.premium);
+    }
 
-        usd.safeTransferFrom(q.buyer, address(this), q.premium);
-        if (usd.balanceOf(address(this)) < locked + owedTotal) revert ReserveTooLow();
+    function _requireCovered() private view {
+        if (usd.balanceOf(address(this)) < _promised()) revert ReserveTooLow();
+    }
+
+    /// @dev Everything in the contract that is not the owner's.
+    function _promised() private view returns (uint256) {
+        return locked + owedTotal + waiting;
     }
 
     function _checkTerms(Quote calldata q) private view {
@@ -216,14 +287,96 @@ contract OptionsDesk is EIP712, Payouts {
         return uint256(answer);
     }
 
+    // ---------------------------------------------------------------- orders
+
+    /// @notice Leaves money here to buy an option once the terms are good enough.
+    function placeOrder(OrderTerms calldata t) external nonReentrant returns (uint256 orderId) {
+        if (paused) revert BuyingPaused();
+        if (t.marketId >= markets.length || !markets[t.marketId].open) revert MarketClosed();
+        if (t.goodUntil < block.timestamp + MIN_ORDER_WAIT || t.goodUntil > block.timestamp + MAX_ORDER_WAIT) {
+            revert BadTerms();
+        }
+        if (t.premium < MIN_ORDER || t.maxPayout < t.premium) revert BadTerms();
+        orderId = _orders.length;
+        _orders.push(Order({buyer: msg.sender, closed: false, filledAs: 0, terms: t}));
+        waiting += t.premium;
+        emit OrderPlaced(orderId, msg.sender, t.marketId, t.premium);
+        usd.safeTransferFrom(msg.sender, address(this), t.premium);
+    }
+
+    /// @notice Buys the option an order asks for. Anyone can call this with a quote signed for the order.
+    function fillOrder(uint256 orderId, Quote calldata q, bytes calldata signature)
+        external
+        nonReentrant
+        returns (uint256 id)
+    {
+        Order storage o = _orders[orderId];
+        OrderTerms memory t = o.terms;
+        if (o.closed) revert AlreadyClosed();
+        if (block.timestamp > t.goodUntil) revert AlreadyExpired();
+        if (q.buyer != o.buyer) revert NotBuyer();
+        if (q.forOrder != orderId + 1) revert BadTerms();
+        if (q.marketId != t.marketId || q.isCall != t.isCall || q.premium != t.premium) revert BadTerms();
+        if (q.maxPayout < t.maxPayout || q.expiry < block.timestamp + t.minDuration) revert BadTerms();
+        if (!_goodEnough(q, t)) revert BadTerms();
+
+        o.closed = true;
+        waiting -= t.premium;
+        id = _sell(q, signature);
+        o.filledAs = uint64(id + 1);
+        emit OrderFilled(orderId, id);
+        _requireCovered();
+    }
+
+    function _goodEnough(Quote calldata q, OrderTerms memory t) private pure returns (bool) {
+        if (q.size == 0 || (q.isCall ? q.strike > t.trigger : q.strike < t.trigger)) return false;
+        uint256 unit = Math.mulDiv(q.premium, PAYOUT_SCALE, q.size, Math.Rounding.Ceil);
+        // Checked on its own first, so that no absurd size can overflow the sums below.
+        if (unit > type(uint128).max || q.strike > type(uint128).max) return false;
+        return q.isCall ? q.strike + unit <= t.worstBreakEven : q.strike >= t.worstBreakEven + unit;
+    }
+
+    /// @notice Gives the money of an order back. The buyer can always do this, also while sales are paused.
+    /// Once the order has run out, anyone can.
+    function cancelOrder(uint256 orderId) external nonReentrant {
+        Order storage o = _orders[orderId];
+        if (o.closed) revert AlreadyClosed();
+        if (msg.sender != o.buyer && block.timestamp <= o.terms.goodUntil) revert NotBuyer();
+        o.closed = true;
+        waiting -= o.terms.premium;
+        emit OrderCancelled(orderId);
+        _pay(o.buyer, o.terms.premium);
+    }
+
     // --------------------------------------------------------------- cash out
 
-    /// @notice Closes an option before it ends, for the amount in a signed offer.
+    /// @notice Lets an option be closed without its buyer once it pays enough, or too little. Replaces what was
+    /// set before. All zero turns it off.
+    function setExit(uint256 id, Exit calldata e) external {
+        Option storage o = _options[id];
+        if (msg.sender != o.buyer) revert NotBuyer();
+        if (o.closed) revert AlreadyClosed();
+        if (e.stopFloor > e.stopAt || e.takeAt > o.maxPayout || (e.takeAt != 0 && e.stopAt >= e.takeAt)) {
+            revert BadTerms();
+        }
+        exits[id] = e;
+        emit ExitSet(id, e.takeAt, e.stopAt, e.stopFloor);
+    }
+
+    /// @dev Whether the buyer has agreed beforehand to be paid this much.
+    function _agreed(uint256 id, uint256 amount) private view returns (bool) {
+        Exit memory e = exits[id];
+        return (e.takeAt != 0 && amount >= e.takeAt) || (amount <= e.stopAt && amount >= e.stopFloor);
+    }
+
+    /// @notice Closes an option before it ends, for the amount in a signed offer. Only the buyer can call this,
+    /// or anyone when the offer was signed for that and the amount is one the buyer chose with `setExit`. The
+    /// money always goes to the buyer.
     /// @dev Always covered: the amount is at most the payout already set aside for this option.
     function cashOut(BuyBack calldata b, bytes calldata signature) external nonReentrant {
         if (paused) revert BuyingPaused();
         Option storage o = _options[b.id];
-        if (msg.sender != o.buyer) revert NotBuyer();
+        if (msg.sender != o.buyer && !(b.forExit && _agreed(b.id, b.amount))) revert NotBuyer();
         if (o.closed) revert AlreadyClosed();
         if (block.timestamp > b.deadline) revert QuoteExpired();
         if (block.timestamp >= o.expiry) revert AlreadyExpired();
@@ -308,14 +461,22 @@ contract OptionsDesk is EIP712, Payouts {
         return _options.length;
     }
 
+    function getOrder(uint256 orderId) external view returns (Order memory) {
+        return _orders[orderId];
+    }
+
+    function orderCount() external view returns (uint256) {
+        return _orders.length;
+    }
+
     function marketCount() external view returns (uint256) {
         return markets.length;
     }
 
-    /// @notice Dollars not promised to any open option or waiting for anyone.
+    /// @notice Dollars not promised to any open option, waiting in an order or kept for anyone.
     function freeReserve() public view returns (uint256) {
         uint256 balance = usd.balanceOf(address(this));
-        uint256 promised = locked + owedTotal;
+        uint256 promised = _promised();
         return balance > promised ? balance - promised : 0;
     }
 

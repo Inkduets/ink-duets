@@ -1,12 +1,25 @@
 import { parseAbi } from "viem";
 
+/** Stocks end up to four hours before the full number of days is over, so an order allows for that. */
+export const ORDER_EARLY = 5 * 3600;
+
 export const deskAbi = parseAbi([
-  "struct Quote { address buyer; uint256 marketId; bool isCall; uint256 strike; uint256 size; uint256 expiry; uint256 premium; uint256 maxPayout; uint256 deadline; uint256 nonce; }",
+  "struct Quote { address buyer; uint256 marketId; bool isCall; uint256 strike; uint256 size; uint256 expiry; uint256 premium; uint256 maxPayout; uint256 deadline; uint256 nonce; uint256 forOrder; }",
   "struct Option { address buyer; uint16 marketId; uint40 expiry; bool isCall; bool closed; uint16 phase; uint256 strike; uint256 size; uint256 premium; uint256 maxPayout; }",
-  "struct BuyBack { uint256 id; uint256 amount; uint256 deadline; }",
+  "struct BuyBack { uint256 id; uint256 amount; uint256 deadline; bool forExit; }",
   "function buy(Quote q, bytes signature) returns (uint256)",
   "function cashOut(BuyBack b, bytes signature)",
   "function cashedOut(uint256 id) view returns (uint256)",
+  "struct Exit { uint80 takeAt; uint80 stopAt; uint80 stopFloor; }",
+  "struct OrderTerms { uint16 marketId; bool isCall; uint40 goodUntil; uint32 minDuration; uint96 premium; uint96 maxPayout; uint96 worstBreakEven; uint96 trigger; }",
+  "struct Order { address buyer; bool closed; uint64 filledAs; OrderTerms terms; }",
+  "function setExit(uint256 id, Exit e)",
+  "function exits(uint256 id) view returns (uint80 takeAt, uint80 stopAt, uint80 stopFloor)",
+  "function placeOrder(OrderTerms t) returns (uint256)",
+  "function fillOrder(uint256 orderId, Quote q, bytes signature) returns (uint256)",
+  "function cancelOrder(uint256 orderId)",
+  "function getOrder(uint256 orderId) view returns (Order)",
+  "function orderCount() view returns (uint256)",
   "function settle(uint256 id, uint80[] rounds) returns (uint256)",
   "function refund(uint256 id, uint80[] rounds)",
   "function getOption(uint256 id) view returns (Option)",
@@ -25,6 +38,7 @@ export const deskAbi = parseAbi([
   "function usd() view returns (address)",
   "function markets(uint256) view returns (address feed, uint32 maxPriceAge, uint32 maxSaleAge, bool marketHours, bool open)",
   "event Bought(uint256 indexed id, address indexed buyer, uint256 indexed marketId, uint256 premium)",
+  "event OrderPlaced(uint256 indexed orderId, address indexed buyer, uint256 indexed marketId, uint256 premium)",
   "error BuyingPaused()", "error MarketClosed()", "error NotBuyer()", "error QuoteExpired()", "error QuoteAlreadyUsed()",
   "error BadSignature()", "error BadTerms()", "error OverLimit()", "error ReserveTooLow()", "error StalePrice()", "error FeedChanged()",
   "error NotExpired()", "error WrongRound()", "error SequencerDown()",
@@ -117,6 +131,7 @@ export const quoteTypes = {
     { name: "maxPayout", type: "uint256" },
     { name: "deadline", type: "uint256" },
     { name: "nonce", type: "uint256" },
+    { name: "forOrder", type: "uint256" },
   ],
 } as const;
 
@@ -125,5 +140,6 @@ export const buyBackTypes = {
     { name: "id", type: "uint256" },
     { name: "amount", type: "uint256" },
     { name: "deadline", type: "uint256" },
+    { name: "forExit", type: "bool" },
   ],
 } as const;

@@ -51,7 +51,7 @@ contract InkSepoliaTest is Test {
         uint256 held = USD.balanceOf(address(this)) - 10e6;
         uint256 id = _buy(
             desk,
-            OptionsDesk.Quote(address(this), 0, true, strike, 0.01e18, r.expiry, 10e6, 50e6, start + 45, 1)
+            OptionsDesk.Quote(address(this), 0, true, strike, 0.01e18, r.expiry, 10e6, 50e6, start + 45, 1, 0)
         );
 
         vm.warp(r.expiry + 2);

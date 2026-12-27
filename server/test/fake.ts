@@ -16,7 +16,7 @@ const me = privateKeyToAddress(key);
 
 export const world = {
   nadoDown: false, stale: 0, archiveCalls: 0, chainNow: Math.floor(Date.now() / 1000), price: {} as Record<number, number>,
-  options: [] as any[], challenges: [] as any[], rounds: new Map<string, { price: bigint; at: number }[]>(),
+  options: [] as any[], exits: [] as any[], waiting: [] as any[], challenges: [] as any[], rounds: new Map<string, { price: bigint; at: number }[]>(),
   sent: [] as { fn: string; args: any[] }[], position: 0n, orders: 0, fill: 1,
 };
 const { deskAbi, challengesAbi, feedAbi, hubAbi } = await import("../src/abi.ts");
@@ -34,7 +34,7 @@ function read(to: string, data: any): any {
     markets: () => (to === DESK ? [feedOf(i), 7200, 7200, false, true] : [feedOf(i), 600, true]),
     freeReserve: () => 50_000_000_000n, locked: () => 0n, dailyUse: () => [0n, 0n],
     limits: () => [3600, 1036800, 200, 6, 1_000_000_000n, 25_000_000_000n, 25_000_000_000n, 2_500_000_000n],
-    optionCount: () => BigInt(world.options.length), getOption: () => world.options[i], settlementPrice: () => 0n, cashedOut: () => 0n, payoutAt: () => 0n, settle: () => 0n,
+    optionCount: () => BigInt(world.options.length), getOption: () => world.options[i], settlementPrice: () => 0n, cashedOut: () => 0n, exits: () => world.exits[i] ?? [0n, 0n, 0n], orderCount: () => BigInt(world.waiting.length), getOrder: () => world.waiting[i], fillOrder: () => 0n, payoutAt: () => 0n, settle: () => 0n,
     challengeCount: () => BigInt(world.challenges.length), getChallenge: () => world.challenges[i], minStake: () => 1_000_000n, maxStake: () => 500_000_000n, feeBps: () => 0,
     latestRoundData: () => round(world.rounds.get(to)!.length), getRoundData: () => round(i),
   };

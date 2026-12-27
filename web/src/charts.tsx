@@ -159,7 +159,7 @@ export function Spark({ points, up }: { points: number[]; up: boolean }) {
   return <svg class="spark" viewBox="0 0 60 20" aria-hidden="true"><polyline points={d} style={{ stroke: `var(--${up ? "up" : "down"})` }} /></svg>;
 }
 
-export interface Payoff { up: boolean; strike: number; size: number; cost: number; max: number; breakEven: number; capPrice: number }
+export interface Payoff { up: boolean; strike: number; size: number; cost: number; max: number; breakEven: number; capPrice: number; /** How much further the breakeven may be on a day when the same choice runs longer. */ stretch?: number }
 export const payoutAt = (o: Payoff, p: number) => Math.min(Math.max((o.up ? p - o.strike : o.strike - p) * o.size, 0), o.max);
 
 /** Profit or loss against the final price, starting at a move of the `usual` size. Drag, or use the arrow keys, to try others. */

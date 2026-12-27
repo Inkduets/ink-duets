@@ -82,7 +82,7 @@ contract MiddlePhaseStuckTest is Test {
     function test_premiumComesBackWhenALaterPhaseCannotBeRead() public {
         uint256 expiry = 1_800_000_000 + 2 hours;
         OptionsDesk.Quote memory q =
-            OptionsDesk.Quote(buyer, 0, true, 2000e8, 1e18, expiry, 10e6, 50e6, 1_800_000_000 + 60, 1);
+            OptionsDesk.Quote(buyer, 0, true, 2000e8, 1e18, expiry, 10e6, 50e6, 1_800_000_000 + 60, 1, 0);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(quoterKey, desk.quoteDigest(q));
         vm.prank(buyer);
         uint256 id = desk.buy(q, abi.encodePacked(r, s, v));

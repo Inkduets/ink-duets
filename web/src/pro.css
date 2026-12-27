@@ -164,6 +164,10 @@ legend { margin-bottom: 6px; }
 :is(.buy, .take):hover:enabled { background: var(--accent-lit); }
 .note { font-size: 13px; color: var(--dim); text-align: center; }
 .note.bad { color: var(--down-text); }
+.when { padding: 0 8px; border-bottom: 1px solid var(--line); } .when button { flex: 1; border-bottom: 2px solid transparent; margin-bottom: -1px; } .when button[aria-pressed="true"] { border-color: var(--accent); }
+.limit { display: grid; gap: 14px; }
+.exit { padding: 16px 20px; display: grid; gap: 14px; } .exit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .exit-head > div { margin-right: auto; } .exit-head p { color: var(--dim); } .exit form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 20px; align-items: start; }
+.exit-field { display: grid; gap: 5px; } .exit-field > span:first-child { color: var(--dim); font-size: 13px; } .exit-end { display: flex; align-items: center; gap: 12px; align-self: center; } .exit form .hint { grid-column: 1 / -1; }
 .summary { display: grid; gap: 8px; }
 .summary div { display: flex; justify-content: space-between; gap: 12px; } .summary dt { color: var(--dim); } .summary dd { font-weight: 500; text-align: right; }
 

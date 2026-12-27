@@ -3,6 +3,7 @@
 Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on Ink. The contracts that hold the money were checked three times by IMD's audit service, which is no promise that nothing is wrong with them. `NadoFeed.sol` is newer: two more checks found four medium problems in how it is used, which are fixed, and the attacks they came with are now tests.
 
 - `contracts/` sells options, buys them back early, holds the reserve and pays out (`OptionsDesk`), and holds the stakes of bets between two people (`Challenges`). `NadoFeed` copies one market's price from Nado's contract on Ink. Every option's full payout is set aside when it is sold.
+- Orders and exits: a limit order leaves its dollars in `OptionsDesk` until the market reaches the chosen price, and a buyer can set at which amounts an option closes by itself. The server does both, and the contract holds it to the buyer's terms. A price that fills an order is signed for that order only, so nobody else can make it buy early.
 - `server/` signs prices, hedges what was sold on Nado, and settles options and bets when they end.
 - `web/` is the site.
 - `engine/` holds the pricing maths and the replay over past Nado prices.
@@ -34,7 +35,7 @@ pnpm build && pnpm start:mainnet
 
 It opens with an empty reserve: every price is shown, people can bet against each other, and nothing is sold. Buying opens by itself once the options contract holds USDT0 and the hedge account on Nado is funded (`pnpm fund-hedge:mainnet 200` moves dollars from the hedge wallet to Nado). Nado takes no order under $100, so very small sales stay unhedged. `pnpm take-out:mainnet` shows how much can be taken back out of the reserve and Nado, and does it when told `--send`. The `Dockerfile` runs the server. Give it the lines of `.env.mainnet`, never the owner's key, and never run two servers with the same keys.
 
-To replace the contracts while options are still open, move the old address to `OLD_DESK_ADDRESS` in `.env` before deploying. The server then hedges and pays out both until you remove it. It can look after one replaced contract at a time, of the version before this one.
+To replace the contracts while options are still open, move the old address to `OLD_DESK_ADDRESS` in `.env` before deploying. The server then hedges and pays out both until you remove it. It can look after one replaced contract at a time, and only of the version from before early closing. On mainnet `pnpm replace-desk:mainnet` puts a new options contract in the place of an empty one, with the same markets, feeds and limits; add `--broadcast` to really do it.
 
 ## Check it
 

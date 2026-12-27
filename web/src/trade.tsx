@@ -6,6 +6,7 @@ import { PayoffChart, PriceChart, type Payoff } from "./charts.tsx";
 import { date, percent, price, span, strikePrice, unitPrice, usd } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { network } from "./network.ts";
+import { LimitFields, NO_LIMIT, Orders, useOrder, WhenTabs } from "./orders.tsx";
 import { contractName, day, dollars, Everyone, Finished, GreekTable, Hedges, Positions, small } from "./tables.tsx";
 import { Move, Nado, Panel, Protection, Tabs } from "./ui.tsx";
 import type { Account } from "./wallet.ts";
@@ -18,6 +19,7 @@ export function Trade({ state, market, account, mine, bought, connect }: TradePr
   const [days, setDays] = useState(3);
   const [aim, setAim] = useState<number | null>(null);
   const [budget, setBudget] = useState("25");
+  const [placed, setPlaced] = useState(0);
   useEffect(() => setAim(null), [market.symbol]);
 
   const chain = usePoll<Expiry[]>(`chain?market=${market.symbol}`, 4);
@@ -61,28 +63,30 @@ export function Trade({ state, market, account, mine, bought, connect }: TradePr
           </>
         ) : <PriceChart market={market} levels={levels} first="candles" />}
       </Panel>
-      <Activity {...{ state, account, mine, connect }} />
-      <Ticket {...{ state, market, account, connect, bought, up, setUp, setAim, shown, strike, budget, setBudget }} {...quote} error={quote.error ?? shown?.closed ?? chain.error} />
+      <Activity {...{ state, account, mine, connect, placed }} />
+      <Ticket {...{ state, market, account, connect, bought, up, setUp, setAim, shown, strike, budget, setBudget }} placed={() => setPlaced(placed + 1)} {...quote} error={quote.error ?? shown?.closed ?? chain.error} />
     </main>
   );
 }
 
-function Activity({ state, account, mine, connect }: { state: State; account: Account; mine: Option[] | null; connect: () => void }) {
-  const [tab, setTab] = useState<"positions" | "greeks" | "history" | "all" | "hedge">("positions");
+function Activity({ state, account, mine, connect, placed }: { state: State; account: Account; mine: Option[] | null; connect: () => void; placed: number }) {
+  const [tab, setTab] = useState<"positions" | "orders" | "greeks" | "history" | "all" | "hedge">("positions");
+  useEffect(() => { if (placed) setTab("orders"); }, [placed]);
   const trades = usePoll<Option[]>(tab === "all" ? "trades" : null, 5);
   const open = mine?.filter((o) => !o.closed) ?? null;
-  const personal = tab === "positions" || tab === "greeks" || tab === "history";
+  const personal = tab === "positions" || tab === "orders" || tab === "greeks" || tab === "history";
   return (
     <Panel class="activity">
       <div class="bar">
         <Tabs label="Show" class="tabs line" value={tab} set={setTab} items={[
-          ["positions", `Positions${open?.length ? ` (${open.length})` : ""}`], ["greeks", "Greeks"], ["history", "History"], ["all", "All trades"], ["hedge", "Nado hedge"],
+          ["positions", `Positions${open?.length ? ` (${open.length})` : ""}`], ["orders", "Orders"], ["greeks", "Greeks"], ["history", "History"], ["all", "All trades"], ["hedge", "Nado hedge"],
         ]} />
       </div>
       <div class="scroll">
         {personal && !account.address ? (
           <div class="blank"><Icon name="wallet" size={26} /><p>Wallet not connected</p><button class="quiet" type="button" onClick={connect}>Connect wallet</button></div>
         ) : tab === "positions" ? <Positions options={open} now={state.now} />
+          : tab === "orders" ? <Orders account={account} state={state} round={placed} empty="No waiting orders. Choose At my price in the ticket to set one." />
           : tab === "greeks" ? <GreekTable options={open} />
           : tab === "history" ? <Finished options={mine?.filter((o) => o.closed) ?? null} />
           : tab === "all" ? <Everyone options={trades.data} now={state.now} />
@@ -94,7 +98,7 @@ function Activity({ state, account, mine, connect }: { state: State; account: Ac
 
 interface TicketProps {
   state: State; market: Market; account: Account; connect: () => void; bought: () => void;
-  up: boolean; setUp: (v: boolean) => void; setAim: (strike: number | null) => void; shown: Expiry | undefined; strike: number | null; budget: string; setBudget: (v: string) => void;
+  up: boolean; setUp: (v: boolean) => void; setAim: (strike: number | null) => void; shown: Expiry | undefined; strike: number | null; budget: string; setBudget: (v: string) => void; placed: () => void;
   spend: number; valid: boolean; query: string; q: Quote | null; option: Payoff | null; error: string | null;
 }
 
@@ -103,15 +107,22 @@ function Ticket(t: TicketProps) {
   const net = network(state);
   const [tab, setTab] = useState<"payoff" | "book" | "terms">("payoff");
   const refused = t.valid ? t.error : null;
-  const buy = useBuy({ ...t, refused });
+  const [limit, setLimit] = useState(NO_LIMIT);
+  useEffect(() => setLimit((l) => ({ ...l, at: "" })), [market.symbol, t.up]);
+  // An order buys at the market when it gets there, so the strike is not chosen now.
+  const wait = (l: typeof limit) => { if (l.on && !limit.on) t.setAim(null); setLimit(l); };
+  const now = useBuy({ ...t, refused });
+  const order = useOrder({ ...t, days: t.shown?.days, limit });
+  const buy = limit.on ? order : now;
   const strikes = (t.shown?.rows ?? []).filter((r) => (t.up ? r.call : r.put)?.ask).map((r) => r.strike);
   const greek = (name: string, value: string | undefined, about: string) => <div><dt title={about}>{name}</dt><dd>{value ?? "–"}</dd></div>;
 
   return (
     <form class="ticket panel" onSubmit={buy.submit}>
       <div class="bar">
-        <h2 class="contract">{option && q ? contractName(market.symbol, Number(q.quote.expiry), option.strike, option.up) : market.name}</h2>
+        <h2 class="contract">{limit.on ? `${market.symbol} ${t.up ? "call" : "put"} at my price` : option && q ? contractName(market.symbol, Number(q.quote.expiry), option.strike, option.up) : market.name}</h2>
       </div>
+      <WhenTabs limit={limit} set={wait} />
       <div class="ticket-body">
         <div class="sides" role="radiogroup" aria-label="Direction">
           {[true, false].map((v) => (
@@ -121,9 +132,9 @@ function Ticket(t: TicketProps) {
             </label>
           ))}
         </div>
-        <label class="pair">Strike
+        {!limit.on && <label class="pair">Strike
           <select value={String(t.strike)} onChange={(e) => t.setAim(Number(e.currentTarget.value))}>{strikes.map((k) => <option key={k} value={String(k)}>${strikePrice(k)}</option>)}</select>
-        </label>
+        </label>}
         <fieldset class="spend">
           <legend><label for="budget">Premium to pay</label></legend>
           <div class="money"><span>$</span><input id="budget" type="number" inputMode="decimal" min={state.minBudget} max={state.maxBudget} step="any" required value={t.budget} onInput={(e) => t.setBudget(e.currentTarget.value)} /></div>
@@ -131,7 +142,7 @@ function Ticket(t: TicketProps) {
             {[5, 10, 25, 50, 100, 200].filter((v) => v >= state.minBudget && v <= state.maxBudget).map((v) => <button key={v} type="button" aria-pressed={spend === v} onClick={() => t.setBudget(String(v))}>${v}</button>)}
           </div>
         </fieldset>
-        <dl class="limits">
+        {limit.on ? <><LimitFields {...{ market, up: t.up, option, limit }} set={wait} />{refused && <p class="hint">{refused}</p>}</> : <><dl class="limits">
           <div><dt>Max loss</dt><dd class="down">{option ? usd(option.cost) : "–"}</dd></div>
           <div><dt>Breakeven</dt><dd>{option ? price(option.breakEven, option.strike) : "–"}</dd></div>
           <div><dt>Max profit</dt><dd class="up">{option ? usd(option.max - option.cost) : "–"}</dd></div>
@@ -151,15 +162,15 @@ function Ticket(t: TicketProps) {
               <div><dt>Settled by</dt><dd>{{ test: "Test price feed", chainlink: "Chainlink", nado: "Nado's price on Ink" }[market.settledBy]}, in dollars</dd></div>
             </dl>
           )}
-        </div>
+        </div></>}
       </div>
-      <dl class="greeks">
+      {!limit.on && <><dl class="greeks">
         {greek("Delta", option && q ? small(q.greeks.delta * option.size) : undefined, `Dollars gained when ${market.symbol} rises by $1`)}
         {greek("Gamma", option && q ? small(q.greeks.gamma * option.size) : undefined, `How fast delta changes when ${market.symbol} rises by $1`)}
         {greek("Vega", option && q ? dollars(q.greeks.vega * option.size) : undefined, "Dollars gained when volatility rises by one point")}
         {greek("Theta", option && q ? dollars(q.greeks.theta * option.size) : undefined, "What one day of waiting costs")}
       </dl>
-      <Tabs label="Details" class="tabs foot" value={tab} set={setTab} items={[["payoff", "Payoff"], ["terms", "Terms"], ["book", "Nado book"]]} />
+      <Tabs label="Details" class="tabs foot" value={tab} set={setTab} items={[["payoff", "Payoff"], ["terms", "Terms"], ["book", "Nado book"]]} /></>}
       <div class="ticket-end">
         <button class="buy" type="submit" disabled={buy.disabled}>{buy.label}</button>
         {buy.note ? <p class={`note${buy.note.bad ? " bad" : ""}`} role="status">{buy.note.text}</p>

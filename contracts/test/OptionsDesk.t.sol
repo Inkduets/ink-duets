@@ -103,7 +103,8 @@ abstract contract Fixture is Test {
             premium: 100e6,
             maxPayout: 500e6,
             deadline: block.timestamp + 45,
-            nonce: nonce++
+            nonce: nonce++,
+            forOrder: 0
         });
     }
 
@@ -124,7 +125,7 @@ abstract contract Fixture is Test {
     }
 
     function offer(uint256 id, uint256 amount) internal view returns (OptionsDesk.BuyBack memory) {
-        return OptionsDesk.BuyBack(id, amount, block.timestamp + 30);
+        return OptionsDesk.BuyBack(id, amount, block.timestamp + 30, false);
     }
 
     function cashOut(uint256 id, uint256 amount) internal {

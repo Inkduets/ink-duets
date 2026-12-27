@@ -467,6 +467,41 @@
      }
     }
    }
+  },
+  "/api/orders": {
+   "get": {
+    "summary": "Every limit order of one wallet, newest first",
+    "parameters": [
+     {
+      "name": "buyer",
+      "in": "query",
+      "required": true,
+      "description": "The wallet",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
   }
  },
  "components": {

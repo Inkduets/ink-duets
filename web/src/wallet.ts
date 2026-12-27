@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { createPublicClient, createWalletClient, custom, defineChain, http, parseAbi, parseEventLogs, zeroAddress, type Address } from "viem";
-import { challengesAbi, deskAbi, settled } from "../../server/src/abi.ts";
+import { challengesAbi, deskAbi, ORDER_EARLY, settled } from "../../server/src/abi.ts";
 import { network } from "./network.ts";
 import { api, Plain, type Quote, type State } from "./api.ts";
 
@@ -162,14 +162,38 @@ export function useAccount(state: State | null) {
 
   /** Closes an option early at the newest price. Returns what it paid. */
   async function cashOut(id: string, atLeast: number, step: (text: string) => void) {
-    const { offer, signature, value } = await api<{ offer: Record<string, string>; signature: string; value: number }>(`cashout?id=${id}`);
+    const { offer, signature, value } = await api<{ offer: Record<string, string | boolean>; signature: string; value: number }>(`cashout?id=${id}`);
     // Moves of a cent or two happen every second. Anything a person would notice needs their yes again.
     if (value < atLeast * 0.995 - 0.01) throw new Plain(`The price moved. You would now get $${value.toFixed(2)}. Try again if you still want to.`);
     step(`Confirm in your wallet: you get $${value.toFixed(2)}`);
-    const args = Object.fromEntries(Object.entries(offer).map(([k, v]) => [k, BigInt(v)]));
+    const args = Object.fromEntries(Object.entries(offer).map(([k, v]) => [k, typeof v === "boolean" ? v : BigInt(v)]));
     await send({ address: state!.desk, abi: deskAbi, functionName: "cashOut", args: [args, signature] }, () => step(WAITING));
     await refresh();
     return value;
+  }
+
+  /** Zero turns one off. The stop never pays less than half of what was set. */
+  async function setExit(id: string, takeAt: number, stopAt: number) {
+    const cents = (n: number) => BigInt(Math.round(n * 100)) * 10_000n;
+    const exit = { takeAt: cents(takeAt), stopAt: cents(stopAt), stopFloor: cents(stopAt) / 2n };
+    await send({ address: state!.desk, abi: deskAbi, functionName: "setExit", args: [BigInt(id), exit] });
+  }
+
+  async function placeOrder(o: { marketId: number; up: boolean; days: number; spend: number; wait: number; trigger: number; worstBreakEven: number }, step: (text: string) => void) {
+    const premium = BigInt(Math.round(o.spend * 1e6));
+    const x8 = (n: number) => BigInt(Math.round(n * 1e8));
+    step(`${await allow(state!.desk, premium, step)} the order in your wallet`);
+    const terms = {
+      marketId: o.marketId, isCall: o.up, goodUntil: state!.now + o.wait * 86400, minDuration: o.days * 86400 - ORDER_EARLY, premium, maxPayout: premium * 5n,
+      worstBreakEven: x8(o.worstBreakEven), trigger: x8(o.trigger),
+    };
+    await send({ address: state!.desk, abi: deskAbi, functionName: "placeOrder", args: [terms] }, () => step(WAITING));
+    await refresh();
+  }
+
+  async function cancelOrder(id: number) {
+    await send({ address: state!.desk, abi: deskAbi, functionName: "cancelOrder", args: [BigInt(id)] });
+    await refresh();
   }
 
   const bets = () => ({ address: state!.challenges.address, abi: challengesAbi });
@@ -201,7 +225,7 @@ export function useAccount(state: State | null) {
     await refresh();
   }
 
-  return { wallets, address, balance, gas, kept: kept.desk + kept.challenges, connect, disconnect, mint, buy, cashOut, collect, createChallenge, acceptChallenge, cancelChallenge };
+  return { wallets, address, balance, gas, kept: kept.desk + kept.challenges, connect, disconnect, mint, buy, cashOut, setExit, placeOrder, cancelOrder, collect, createChallenge, acceptChallenge, cancelChallenge };
 }
 const WAITING = "Sent. Waiting for the network to confirm";
 export type Account = ReturnType<typeof useAccount>;

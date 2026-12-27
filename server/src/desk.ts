@@ -46,7 +46,10 @@ interface Tracked extends OpenOption {
   settlementPrice: number | null;
   payout: number | null;
   phase: number;
+  /** What its buyer set for closing it by itself, in dollars. */
+  exit: Exit | null;
 }
+export interface Exit { takeAt: number; stopAt: number; stopFloor: number }
 
 export const markets: Market[] = [];
 /** One entry per options contract: the current one, then the one it replaced if that still has options. */
@@ -61,11 +64,13 @@ const feeds = new Map<Address, Feed>();
 export const status = {
   now: 0, /** When we read that, by our own clock. */ seenAt: 0, paused: false, freeReserve: 0n, locked: 0n, usd: "0x" as Address,
   /** Dollars of risk that may still be sold today, and lost on early closes. */
-  riskLeft: 0, buyBackLeft: 0,
+  riskLeft: 0, buyBackLeft: 0, /** Most that all open options in one market may pay out together. */ maxPerMarket: 0,
 };
 let products: Map<number, nado.Product> | null = null;
 
 const wall = () => Date.now() / 1000;
+/** Whether Nado's price and the one we settle at are too far apart to act on. */
+export const torn = (m: Market) => Math.abs(m.feed.price / m.spot - 1) > cfg.MAX_FEED_GAP;
 export const fresh = (m: Market) => wall() - m.spotAt < cfg.MAX_SPOT_AGE;
 /** Why no price should be signed for a market right now, or null when all is well. */
 export function notReady(m: Market): string | null {
@@ -212,7 +217,7 @@ export async function refreshDesk() {
     pub.readContract({ ...desk, functionName: "limits" }),
     pub.readContract({ ...desk, functionName: "dailyUse" }),
   ]);
-  Object.assign(status, { paused, freeReserve: free, locked, riskLeft: Number(limits[6] - risk) / 1e6, buyBackLeft: Number(limits[7] - loss) / 1e6 });
+  Object.assign(status, { paused, freeReserve: free, locked, riskLeft: Number(limits[6] - risk) / 1e6, buyBackLeft: Number(limits[7] - loss) / 1e6, maxPerMarket: Number(limits[5]) / 1e6 });
   for (const done of await Promise.allSettled(books.map(refreshBook))) if (done.status === "rejected") throw done.reason;
 }
 
@@ -231,6 +236,11 @@ async function refreshBook(book: (typeof books)[number]) {
       let settlementPrice: number | null = null;
       let payout: number | null = null;
       let cashedOut = false;
+      let exit: Exit | null = null;
+      if (!o.closed && !old) {
+        const [takeAt, stopAt, stopFloor] = (await pub.readContract({ ...desk, functionName: "exits", args: [BigInt(i)] })).map((n) => Number(n) / 1e6);
+        if (takeAt || stopAt) exit = { takeAt, stopAt, stopFloor };
+      }
       if (o.closed && !old) {
         const paid = await pub.readContract({ ...desk, functionName: "cashedOut", args: [BigInt(i)] });
         cashedOut = paid > 0n;
@@ -248,7 +258,7 @@ async function refreshBook(book: (typeof books)[number]) {
         opened[i] = status.now;
         added = true;
       }
-      options[i] = { ...o, id: BigInt(i), key: `${book.prefix}${i}`, desk: book.address, cashedOut, openedAt: opened[i] ?? null, settlementPrice, payout };
+      options[i] = { ...o, id: BigInt(i), key: `${book.prefix}${i}`, desk: book.address, cashedOut, openedAt: opened[i] ?? null, settlementPrice, payout, exit };
     }),
   );
   if (added) {
@@ -279,6 +289,9 @@ export async function publishTestFeeds(bets: Challenge[]) {
     await send({ address: hub, abi: hubAbi, functionName: "publish", args });
   }
 }
+
+/** What may still be promised to buyers in one market, in dollars. */
+export const roomIn = (m: Market) => status.maxPerMarket - allOptions().filter((o) => !o.closed && o.desk === config.desk && o.marketId === m.id).reduce((sum, o) => sum + Number(o.maxPayout) / 1e6, 0);
 
 /** Whether the reserve could ever cover the smallest option. Until it can, prices are shown but nothing is sold. */
 export const funded = () => Number(status.freeReserve + status.locked) / 1e6 >= cfg.MIN_BUDGET * (cfg.PAYOUT_MULTIPLE - 1);
@@ -454,7 +467,7 @@ export function describe(o: Tracked) {
     id: o.key, buyer: o.buyer, market: m.symbol, up: o.isCall, strike, size, cost, max,
     breakEven: strike + (sign * cost) / size, capPrice: strike + (sign * max) / size,
     expiry: o.expiry, openedAt: o.openedAt, closed: o.closed, settlementPrice: o.settlementPrice, payout: o.payout,
-    cashedOut: o.cashedOut, cashOut: cashOutValue(o),
+    cashedOut: o.cashedOut, cashOut: cashOutValue(o), exit: o.exit,
     value: o.closed ? null : optionValue(o, m.spot, m.vol, status.now), greeks,
   };
 }

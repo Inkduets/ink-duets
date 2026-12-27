@@ -25,8 +25,14 @@ export interface Option {
   breakEven: number; capPrice: number; expiry: number; openedAt: number | null; closed: boolean;
   settlementPrice: number | null; payout: number | null; value: number | null;
   cashedOut: boolean; cashOut: number | null;
+  /** The amounts at which it closes by itself. */
+  exit: { takeAt: number; stopAt: number; stopFloor: number } | null;
   /** For one unit. Null once it has ended. */
   greeks: Greeks | null;
+}
+export interface Order {
+  id: number; market: string; up: boolean; spend: number; days: number | null; trigger: number; worstBreakEven: number; goodUntil: number;
+  status: "waiting" | "filled" | "cancelled"; option: string | null;
 }
 export interface Challenge {
   id: number; market: string; makerUp: boolean; status: "open" | "starting" | "live" | "won" | "refunded"; stake: number; pot: number;

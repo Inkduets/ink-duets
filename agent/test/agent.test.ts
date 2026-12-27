@@ -59,7 +59,7 @@ const now = 1_800_000_000;
 const expiry = now + 3 * 86400;
 const t = makeTerms({ isCall: true, spot: 50_000, vol: 0.5, budget: 5, expiry, now, strikeStep: 1, markup: 0.15 });
 const { breakEven, capPrice, chance, ...terms } = t;
-const signed = (over = {}) => ({ quote: { buyer, marketId: "0", deadline: String(now + 45), nonce: "7", ...terms, ...over }, signature: "0x12" as const, closed: null });
+const signed = (over = {}) => ({ quote: { buyer, marketId: "0", deadline: String(now + 45), nonce: "7", forOrder: "0", ...terms, ...over }, signature: "0x12" as const, closed: null });
 const want = { buyer, marketId: 0, up: true, strike: 50_000, spend: 5, expiry, worst: breakEven * 1.005, now };
 
 test("accepts the offer that was asked for", () => {
@@ -67,7 +67,7 @@ test("accepts the offer that was asked for", () => {
 });
 
 test("refuses an offer that differs in anything", () => {
-  const bad = { buyer: "0x00000000000000000000000000000000000000A2", marketId: "1", isCall: false, strike: terms.strike * 2n, premium: 50_000_000n, maxPayout: 5_000_000n, size: 0n, deadline: String(now + 86400) };
+  const bad = { buyer: "0x00000000000000000000000000000000000000A2", marketId: "1", isCall: false, strike: terms.strike * 2n, premium: 50_000_000n, maxPayout: 5_000_000n, size: 0n, forOrder: 1n, deadline: String(now + 86400) };
   for (const [k, v] of Object.entries(bad)) assert.throws(() => checkQuote(signed({ [k]: v }), want), /not what was asked/, k);
   assert.throws(() => checkQuote(signed({ expiry: BigInt(expiry + 86400) }), want), /end time/);
   // The same money for half as much.

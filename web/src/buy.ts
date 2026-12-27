@@ -20,6 +20,8 @@ export function useQuote({ state, market, account, up, days, budget, strike }: W
   const option: Payoff | null = q && {
     up, strike: Number(q.quote.strike) / 1e8, size: Number(q.quote.size) / 1e18, cost: Number(q.quote.premium) / 1e6,
     max: Number(q.quote.maxPayout) / 1e6, breakEven: q.breakEven, capPrice: q.capPrice,
+    // All but crypto can run up to three days longer, over a weekend with a holiday.
+    stretch: Math.sqrt(Math.max(1, ((days! + (market.group === "Crypto" ? 0 : 3)) * 86400) / (Number(q.quote.expiry) - state.now))),
   };
   return { spend, valid, query, q, option, error: quote.error ?? q?.closed ?? null };
 }

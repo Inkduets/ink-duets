@@ -113,12 +113,12 @@ export function checkQuote(q: SignedQuote, want: { buyer: Address; marketId: num
   const n = (k: string) => BigInt(q.quote[k]);
   const terms = {
     buyer: q.quote.buyer as Address, marketId: n("marketId"), isCall: q.quote.isCall as boolean, strike: n("strike"), size: n("size"), expiry: n("expiry"),
-    premium: n("premium"), maxPayout: n("maxPayout"), deadline: n("deadline"), nonce: n("nonce"),
+    premium: n("premium"), maxPayout: n("maxPayout"), deadline: n("deadline"), nonce: n("nonce"), forOrder: n("forOrder"),
   };
   const cost = BigInt(Math.round(want.spend * 1e6));
   const strike = Number(terms.strike) / 1e8;
   const good = isAddress(terms.buyer) && terms.buyer.toLowerCase() === want.buyer.toLowerCase() && terms.marketId === BigInt(want.marketId) && terms.isCall === want.up
-    && terms.premium === cost && terms.maxPayout === cost * BigInt(PAYOUT_MULTIPLE) && Math.abs(strike / want.strike - 1) < 0.001 && terms.size > 0n
+    && terms.premium === cost && terms.maxPayout === cost * BigInt(PAYOUT_MULTIPLE) && Math.abs(strike / want.strike - 1) < 0.001 && terms.size > 0n && terms.forOrder === 0n
     && Number(terms.deadline) < want.now + 600;
   if (!good) throw new Plain("The offer is not what was asked for, so nothing was bought.");
   if (Number(terms.expiry) !== want.expiry) throw new Plain("The end time has just changed. Ask for a price again.");
@@ -272,11 +272,11 @@ export const closeBet = ({ id, atLeast = 0 }: { id: string; atLeast?: number }) 
   if (home.settings().mode !== "real") throw new Plain("The tool is in practice mode, so it leaves real bets alone. The person you work for can close this one on the site, or turn real money on.");
   const { option } = await api<{ option: Option | null }>(`option?id=${id}`);
   if (option?.buyer.toLowerCase() !== home.account().address.toLowerCase()) throw new Plain(`Bet ${id} does not belong to this wallet.`);
-  const { offer, signature } = await api<{ offer: { id: string; amount: string; deadline: string }; signature: Hex }>(`cashout?id=${id}`);
+  const { offer, signature } = await api<{ offer: { id: string; amount: string; deadline: string; forExit: boolean }; signature: Hex }>(`cashout?id=${id}`);
   const pays = Number(offer.amount) / 1e6;
   if (offer.id !== id) throw new Plain("The offer is for another bet, so nothing was closed.");
   tooLow(pays);
-  const { ok, hash } = await send({ address: net.desk, abi: deskAbi, functionName: "cashOut", args: [{ id: BigInt(offer.id), amount: BigInt(offer.amount), deadline: BigInt(offer.deadline) }, signature] });
+  const { ok, hash } = await send({ address: net.desk, abi: deskAbi, functionName: "cashOut", args: [{ id: BigInt(offer.id), amount: BigInt(offer.amount), deadline: BigInt(offer.deadline), forExit: offer.forExit }, signature] });
   if (!ok) throw new Plain("The network refused it. The bet is still open.");
   return { practice: false, id, paidOut: pays, spent: option.cost, transaction: hash };
 });

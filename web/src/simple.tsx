@@ -5,6 +5,7 @@ import { usualMove, useBuy, useQuote } from "./buy.ts";
 import { PayoffChart, PriceChart, Spark } from "./charts.tsx";
 import { amount, date, percent, price, short, signed, span, usd } from "./format.ts";
 import { checked, finalPrices, network } from "./network.ts";
+import { LimitFields, NO_LIMIT, Orders, useOrder, WhenTabs } from "./orders.tsx";
 import { LookSwitch, Move, Nado, Page, Protection, Seal, Tile } from "./ui.tsx";
 import type { Account } from "./wallet.ts";
 
@@ -74,11 +75,16 @@ export function SimpleTrade({ state, market, account, mine, bought, connect }: T
   const [up, setUp] = useState(true);
   const [days, setDays] = useState(3);
   const [budget, setBudget] = useState("25");
-  const [tab, setTab] = useState<"mine" | "all">("mine");
+  const [tab, setTab] = useState<"mine" | "orders" | "all">("mine");
+  const [limit, setLimit] = useState(NO_LIMIT);
+  const [placed, setPlaced] = useState(0);
+  useEffect(() => setLimit((l) => ({ ...l, at: "" })), [market.symbol, up]);
   const trades = usePoll<Option[]>("trades", 5);
   const { spend, valid, query, q, option, error } = useQuote({ state, market, account, up, days, budget });
   const refused = valid ? error : null;
-  const buy = useBuy({ state, market, account, connect, bought, up, spend, valid, query, option, refused });
+  const now = useBuy({ state, market, account, connect, bought, up, spend, valid, query, option, refused });
+  const order = useOrder({ state, market, account, connect, up, days, spend, valid, option, limit, placed: () => { setPlaced(placed + 1); setTab("orders"); } });
+  const buy = limit.on ? order : now;
   const levels = useMemo(
     () => (option ? [{ price: option.breakEven, label: "Profit from" }, { price: option.capPrice, label: "Top payout" }] : []),
     [option?.breakEven, option?.capPrice],
@@ -105,14 +111,17 @@ export function SimpleTrade({ state, market, account, mine, bought, connect }: T
         <section class="activity paper">
           <div class="tabs" role="group" aria-label="Show">
             <button type="button" aria-pressed={tab === "mine"} onClick={() => setTab("mine")}>Your open options{open?.length ? ` (${open.length})` : ""}</button>
+            <button type="button" aria-pressed={tab === "orders"} onClick={() => setTab("orders")}>Waiting orders</button>
             <button type="button" aria-pressed={tab === "all"} onClick={() => setTab("all")}>Everyone's options</button>
           </div>
           {tab === "all" ? <OptionTable options={trades.data} now={state.now} kind="everyone" empty="Nothing sold yet. Buy the first one." />
+            : tab === "orders" ? <Orders account={account} state={state} round={placed} empty={account.address ? 'No orders. Choose "At my price" to buy when a market gets to a price you like.' : "Connect a wallet to see your orders."} />
             : account.address ? <OptionTable options={open} now={state.now} kind="open" empty="You have no open options. Buy one and it will show up here." />
             : <p class="empty">Connect a wallet to see your options.</p>}
         </section>
       </div>
       <form class="ticket black" onSubmit={buy.submit}>
+        <WhenTabs limit={limit} set={setLimit} />
         <div class="sides" role="radiogroup" aria-label="Direction">
           {[true, false].map((v) => (
             <label key={String(v)} class={v ? "up" : "down"}>
@@ -138,7 +147,8 @@ export function SimpleTrade({ state, market, account, mine, bought, connect }: T
             ))}
           </div>
         </fieldset>
-        {option && q ? (
+        {limit.on && <LimitFields {...{ market, up, option, limit }} set={setLimit} />}
+        {limit.on ? (valid ? refused && <p class="hint">{refused}</p> : <p class="hint">Enter an amount between ${state.minBudget} and ${state.maxBudget}.</p>) : option && q ? (
           <>
             <PayoffChart option={option} spot={q.spot} symbol={market.symbol} usual={usualMove(market, q, state.now)} />
             <dl class="summary">
@@ -212,6 +222,7 @@ export function SimplePortfolio({ account, options, state, connect }: { account:
       </div>
       <h2>Open</h2>
       <OptionTable options={options && open} now={state.now} kind="open" empty="Nothing open right now." />
+      <Orders account={account} state={state} />
       <p class="fine">"Worth now" is an estimate. Cashing out early pays 3% less than that, to cover the cost of closing it.</p>
       <h2>Finished</h2>
       <OptionTable options={options && done} now={state.now} kind="finished" empty="Options appear here once they end." />
@@ -273,6 +284,8 @@ export function SimpleHow({ state }: { state: State }) {
         <dt>Can I lose more than I spend?</dt><dd>No.</dd>
         <dt>If I pick the right direction, do I always make money?</dt><dd>No. The price has to end past your "profit from" price. A smaller move your way gives back only part of what you spent.</dd>
         <dt>Can I cash out early?</dt><dd>Yes, until {state.cashOutStop / 60} minutes before the end. You get what it is worth at that moment, less 3%.</dd>
+        <dt>Can it close by itself?</dt><dd>Yes. Open one of your options and choose "Close it by itself". Set an amount to take as profit, an amount to stop a loss at, or both. You can switch your phone off.</dd>
+        <dt>Can I wait for a better price?</dt><dd>Yes. Choose "At my price" when you buy. Your money waits in the contract, and it buys when the market gets there. You can cancel at any time.</dd>
         <dt>What are challenges?</dt><dd>Bets between two people. You both put in the same amount, and whoever is right about the direction takes it all{state.challenges.feeBps ? `, less ${state.challenges.feeBps / 100}% of the pot` : ""}. The app's own money is not involved. The clock starts at the first price published at least 30 seconds after someone joins. If the price ends exactly where it started, or no price is published, you both get your money back.</dd>
         <dt>What does it cost?</dt><dd>The price includes a fee of 15% to 35%, which pays for running the protection. It is higher for stocks because they jump more. You see the exact amount before you buy.</dd>
         <dt>Why can I not always bet on a stock?</dt><dd>Stocks can jump a lot on the night a company reports its results. Options that would run through those nights are paused.</dd>

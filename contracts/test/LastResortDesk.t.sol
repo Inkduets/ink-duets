@@ -88,7 +88,8 @@ contract LastResortDeskTest is Test {
             premium: 100e6,
             maxPayout: 1000e6,
             deadline: T0 + 60,
-            nonce: 1
+            nonce: 1,
+            forOrder: 0
         });
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(QUOTER_KEY, desk.quoteDigest(q));
         vm.prank(ann);

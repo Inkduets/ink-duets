@@ -124,10 +124,16 @@ try {
   await until("a first SOL price", publishFirst);
   const [, sol] = await pub.readContract({ address: feed, abi: parseAbi(["function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)"]), functionName: "latestRoundData" });
   const quote = { buyer: ann.address, marketId: 3n, isCall: true, strike: sol, size: 10n ** 18n, expiry: BigInt(now + 7200), premium: 10_000_000n, maxPayout: 50_000_000n, deadline: BigInt(now + 60), nonce: 1n };
-  const signature: Hex = await operator.signTypedData({ domain: { name: "InkOptionsDesk", version: "1", chainId: CHAIN, verifyingContract: OLD }, types: quoteTypes, primaryType: "Quote", message: quote });
+  // Quotes there did not say yet which order they are for.
+  const oldQuoteTypes = { Quote: quoteTypes.Quote.filter((f) => f.name !== "forOrder") };
+  const oldBuyAbi = parseAbi([
+    "struct Quote { address buyer; uint256 marketId; bool isCall; uint256 strike; uint256 size; uint256 expiry; uint256 premium; uint256 maxPayout; uint256 deadline; uint256 nonce; }",
+    "function buy(Quote q, bytes signature) returns (uint256)",
+  ]);
+  const signature: Hex = await operator.signTypedData({ domain: { name: "InkOptionsDesk", version: "1", chainId: CHAIN, verifyingContract: OLD }, types: oldQuoteTypes, primaryType: "Quote", message: quote });
   await write(USD, usdAbi, "mint", [ann.address, 10_000_000n]);
   await write(USD, usdAbi, "approve", [OLD, 10_000_000n]);
-  await write(OLD, deskAbi, "buy", [quote, signature]);
+  await write(OLD, oldBuyAbi, "buy", [quote, signature]);
   const next = await deploy({ OLD_DESK_ADDRESS: OLD });
   step("contracts deployed, with one option left on the old one");
 

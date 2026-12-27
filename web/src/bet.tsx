@@ -4,6 +4,7 @@ import { WinCard } from "./card.tsx";
 import { contractName, dollars, small } from "./tables.tsx";
 import { clock, price, signed, usd } from "./format.ts";
 import { Glide, LiveChart, useNow } from "./live.tsx";
+import { ExitForm } from "./orders.tsx";
 import { useLook, type Look } from "./look.ts";
 import { explain, type Account } from "./wallet.ts";
 
@@ -121,6 +122,7 @@ export function BetPage({ id, state, account }: { id: string; state: State; acco
         </dl>
         <CashOut option={o} account={account} done={refresh} />
       </div>
+      <ExitForm option={o} state={state} account={account} done={refresh} />
     </main>
   );
 }

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -66,6 +67,24 @@ const run = (cmd: string, args: string[], env = {}) => {
   return () => log;
 };
 
+/** Nado's live prices, with one market that this script can move. */
+const ARCHIVE = "http://127.0.0.1:8799/v1";
+const SOL = 8;
+let solMoved = 1;
+const archive = createServer(async (req, res) => {
+  let body = "";
+  for await (const part of req) body += part;
+  try {
+    const live = await fetch("https://archive.prod.nado.xyz/v1", { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(15_000) });
+    const answer: any = await live.json();
+    const sol = JSON.parse(body).perp_prices ? answer[SOL] : null;
+    if (sol) sol.index_price_x18 = String((BigInt(sol.index_price_x18) * BigInt(Math.round(solMoved * 1e6))) / 1_000_000n);
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
+  } catch {
+    res.writeHead(502).end("{}");
+  }
+}).listen(8799, "127.0.0.1");
+
 /** On a copy Nado's own writer is missing, so its prices are carried over from the live exchange. */
 let nadoRuns = true;
 let writes = 0n;
@@ -75,7 +94,7 @@ async function keepNadoGoing(products: number[]) {
   writes = packed & ((1n << 64n) - 1n);
   const beat = async () => {
     if (nadoRuns) {
-      const prices = await nado.indexPrices("https://archive.prod.nado.xyz/v1", products);
+      const prices = await nado.indexPrices(ARCHIVE, products);
       for (const [id, { price }] of prices) await store(NADO, slotOf("uint32", id, PRICES), BigInt(Math.round(price * 1e8)) * 10n ** 10n);
       await store(NADO, word(WRITES), rest | (writes += 1n));
     }
@@ -122,11 +141,18 @@ try {
     cwd: `${root}contracts`, encoding: "utf8",
     env: { ...process.env, OWNER_KEY: keyOf(owner), OPERATOR_ADDRESS: operator.address, QUOTER_ADDRESS: signer.address, OPERATOR_FEES_WEI: String(3n * 10n ** 15n) },
   });
-  await rpc("evm_setIntervalMining", [1]);
-  const desk = stdout.match(/DESK_ADDRESS=(0x\w+)/)![1] as Address;
+  const emptyDesk = stdout.match(/DESK_ADDRESS=(0x\w+)/)![1] as Address;
   const bets = stdout.match(/CHALLENGES_ADDRESS=(0x\w+)/)![1] as Address;
   assert.equal(await pub.getBalance({ address: operator.address }), 3n * 10n ** 15n);
   const cost = 10n ** 16n - 3n * 10n ** 15n - (await pub.getBalance({ address: owner.address }));
+  // An empty options contract is replaced by a new one with the same markets and feeds.
+  await rpc("anvil_setBalance", [owner.address, toHex(10n ** 18n)]);
+  const replaced = await promisify(execFile)("forge", ["script", "script/ReplaceDesk.s.sol", "--rpc-url", RPC, "--broadcast", "--slow"], {
+    cwd: `${root}contracts`, encoding: "utf8", env: { ...process.env, OWNER_KEY: keyOf(owner), DESK_ADDRESS: emptyDesk },
+  });
+  const desk = replaced.stdout.match(/DESK_ADDRESS=(0x\w+)/)![1] as Address;
+  assert.notEqual(desk, emptyDesk);
+  await rpc("evm_setIntervalMining", [1]);
   // The copy asks for far higher fees than Ink does.
   await rpc("anvil_setBalance", [operator.address, toHex(10n ** 18n)]);
   step(`deployed 23 markets with the real script, for ${(Number(cost) / 1e18).toFixed(6)} ETH in fees`);
@@ -145,7 +171,7 @@ try {
 
   const log = run("node", ["server/src/main.ts"], {
     NETWORK: "mainnet", OPERATOR_KEY: keyOf(operator), QUOTER_KEY: keyOf(signer), HEDGE_KEY: keyOf(hedger), RPC_URL: RPC, PUBLIC_RPC_URL: RPC,
-    PORT, DESK_ADDRESS: desk, CHALLENGES_ADDRESS: bets, OLD_DESK_ADDRESS: "", NADO_GATEWAY: "", ALLOW_UNHEDGED: "1",
+    PORT, DESK_ADDRESS: desk, CHALLENGES_ADDRESS: bets, OLD_DESK_ADDRESS: "", NADO_GATEWAY: "", NADO_ARCHIVE: ARCHIVE, ALLOW_UNHEDGED: "1",
   });
   serverLog = log;
   await until("server", () => get("state"), 90);
@@ -260,6 +286,77 @@ try {
   await shot(a, "3-cashed-out");
   step(`funded with $1,000, bought VVV, Anthropic and ${zec.market}, closed one early for $${back}`);
 
+  // An order waits for its price, buys by itself, and the option closes by itself. Nobody touches the page.
+  const solNow = async () => (await get("state")).markets.find((m: any) => m.symbol === "SOL").spot;
+  const move = async (to: number) => { solMoved = to; await wait(4); };
+  const myOrder = async () => (await get(`orders?buyer=${ann.address}`))[0];
+  const placeOrder = async (better: string) => {
+    await a.goto(`${SITE}/#/trade/SOL`);
+    await a.getByRole("button", { name: "At my price" }).click();
+    await a.getByRole("button", { name: better, exact: true }).click();
+    await a.getByRole("button", { name: /Set order for \$25/ }).click({ timeout: 45_000 });
+    await a.getByText("It buys by itself when SOL").waitFor({ timeout: 30_000 }).catch(async () => {
+      await shot(a, "failed");
+      throw new Error(`order: ${await a.locator(".ticket .note").first().textContent()}`);
+    });
+    await a.locator(".orders").getByRole("button", { name: "Cancel" }).waitFor({ timeout: 30_000 });
+  };
+  let purse = await balance(ann.address);
+  await placeOrder("−5%");
+  assert.equal(cents(purse - (await balance(ann.address))), 25);
+  await shot(a, "4-order");
+  await a.locator(".orders").getByRole("button", { name: "Cancel" }).click();
+  await until("the money back", async () => cents(await balance(ann.address)) === cents(purse));
+  await a.getByText("Your money is back in your wallet").waitFor({ timeout: 30_000 });
+  assert.equal(await a.locator(".orders tbody tr").count(), 0, "a cancelled order is gone at once");
+  step("an order was cancelled and all of its money came back");
+
+  await placeOrder("−1%");
+  const wanted = await until("the second order", async () => { const o = await myOrder(); return o.id === 1 && o; });
+  await wait(8);
+  assert.equal((await myOrder()).status, "waiting", "not before the price is there");
+  await move(0.985);
+  const filled = await until("the order to be filled", async () => { const o = await myOrder(); return o.status === "filled" && o; });
+  const got1 = await until("its option", async () => (await get(`option?id=${filled.option}`)).option);
+  assert.ok(got1.strike <= wanted.trigger && got1.breakEven <= wanted.worstBreakEven, JSON.stringify({ got1, wanted }));
+  assert.deepEqual([got1.market, got1.up, got1.cost, got1.buyer], ["SOL", true, 25, ann.address]);
+  assert.equal(cents(purse - (await balance(ann.address))), 25);
+  step(`an order for $${wanted.trigger} was bought by itself at a strike of $${got1.strike}`);
+
+  const setExit = async (id: string, take: string, stop: string) => {
+    await a.goto(`${SITE}/#/bet/${id}`);
+    await a.getByRole("button", { name: "Set it" }).click({ timeout: 30_000 });
+    if (take) await a.getByLabel("Take profit at").fill(take);
+    if (stop) await a.getByLabel("Stop loss at").fill(stop);
+    await shot(a, `5-exit-form-${id}`);
+    await a.getByRole("button", { name: "Save", exact: true }).click();
+    await a.getByText("Saved. You can close this page.").waitFor({ timeout: 30_000 });
+    await until("the exit", async () => (await get(`option?id=${id}`)).option.exit);
+  };
+  const whenClosed = (id: string) => until("closing by itself", async () => { const { option } = await get(`option?id=${id}`); return option.closed && option; }, 90);
+  await setExit(filled.option, "24", "4");
+  await shot(a, "5-exit");
+  purse = await balance(ann.address);
+  await wait(6);
+  assert.equal((await get(`option?id=${filled.option}`)).option.closed, false, "not before it pays enough");
+  await move(1.02);
+  const taken = await whenClosed(filled.option);
+  assert.ok(taken.cashedOut && taken.payout >= 24, `paid ${taken.payout}`);
+  assert.equal(cents((await balance(ann.address)) - purse), cents(taken.payout));
+  step(`it took its profit by itself: $${taken.payout} for a $25 option, straight to the buyer`);
+
+  const falling = await buy("SOL", "Up", Number(filled.option) + 1);
+  await setExit(falling.id, "", "15");
+  purse = await balance(ann.address);
+  let over = false;
+  const closing = whenClosed(falling.id).finally(() => { over = true; });
+  for (let to = 1.016; !over && to > 0.95; to -= 0.004) await move(to);
+  const cut = await closing;
+  assert.ok(cut.cashedOut && cut.payout <= 15 && cut.payout >= 7.5, `paid ${cut.payout}`);
+  assert.equal(cents((await balance(ann.address)) - purse), cents(cut.payout));
+  step(`and a stop loss at $15 closed another for $${cut.payout}, with SOL at $${await solNow()}`);
+  await move(1);
+
   // Someone's agent trades with the tool that the site hands out, from its own wallet.
   const toolFile = join(tmpdir(), `duets-agent-${process.pid}.mjs`);
   writeFileSync(toolFile, await (await fetch(`${SITE}/duets-agent.mjs`)).text());
@@ -325,7 +422,8 @@ try {
   step(`the owner took out $${cents(inDesk - 250)}, and the $250 for open options stayed`);
 
   // Each is decided by Nado's price just before its end.
-  for (const [o, id] of [[vvv, 0], [ant, 1]] as const) {
+  // Whichever ends first goes first: that depends on the time of day.
+  for (const [o, id] of ([[vvv, 0], [ant, 1]] as const).toSorted((x, y) => x[0].expiry - y[0].expiry)) {
     const before = await balance(ann.address);
     await runOut(first.markets.find((m: any) => m.symbol === o.market).id, o.expiry);
     const end = await until(`${o.market} result`, async () => { const { option } = await get(`option?id=${id}`); return option.closed && option; });
@@ -360,7 +458,7 @@ try {
   step("with every option finished the owner took out the rest, to the last cent");
 
   assert.deepEqual(errors, []);
-  const bad = log().split("\n").filter((l) => l && !/listening|challenge \d+: |settled option|no new price/.test(l));
+  const bad = log().split("\n").filter((l) => l && !/listening|challenge \d+: |settled option|no new price|order \d+: filled|closed by itself/.test(l));
   if (bad.length) console.log(`server also said:\n${[...new Set(bad)].join("\n")}`);
   await browser.close();
   console.log(`all good, pictures in ${SHOTS}`);
@@ -369,5 +467,6 @@ try {
   throw e;
 } finally {
   for (const p of running) p.kill();
+  archive.close();
 }
 process.exit(0);

@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { usePoll, type Option, type State } from "./api.ts";
 import { short, signed, usd } from "./format.ts";
+import { Orders } from "./orders.tsx";
 import { checked, finalPrices, network } from "./network.ts";
 import { Everyone, Finished, GreekTable, Hedges, MarketTable, Positions } from "./tables.tsx";
 import { Page, Panel, Tabs, Tile } from "./ui.tsx";
@@ -28,6 +29,7 @@ export function Portfolio({ account, options, state, connect }: Mine) {
         <Tile label="Finished profit" value={done.length ? tone(result) : "–"} note={done.length ? `${done.filter((o) => o.payout! > o.cost).length} of ${done.length} made money` : "None finished yet"} />
       </div>
       <Panel><h2>Positions</h2><Positions options={options && open} now={state.now} /></Panel>
+      <Panel><h2>Orders</h2><Orders account={account} state={state} empty="No waiting orders." /></Panel>
       <Panel><h2>Greeks</h2><GreekTable options={options && open} /></Panel>
       <p class="fine">Value is an estimate. Closing early pays 3% less than that.</p>
     </Page>
@@ -86,6 +88,8 @@ export function HowItWorks({ state }: { state: State }) {
           <dt>If I pick the right direction, do I always make money?</dt><dd>No. The price has to end past your breakeven. A smaller move your way gives back only part of what you paid.</dd>
           <dt>How do I get paid?</dt><dd>When you buy, the contract locks your top payout. At expiry it reads the last published price and sends any winnings to your wallet. You do not have to claim.</dd>
           <dt>Can I close early?</dt><dd>Yes, until {state.cashOutStop / 60} minutes before the end. You get the bid: what it is worth at that moment, less 3%.</dd>
+          <dt>Can I set a take profit or a stop loss?</dt><dd>Yes, on the page of each option you own. The amounts are what you would get after the 3%. The contract only lets it close within them, and always pays you. When today's limit for early profits is used up, a take profit waits until there is room again.</dd>
+          <dt>Is there a limit order?</dt><dd>Yes. Choose "At my price" in the ticket. The premium waits in the contract, and the option is bought at the market when the price gets there, never with a worse breakeven than the one shown. You can cancel at any time.</dd>
           <dt>What does Nado do?</dt><dd>Nado is an exchange on Ink. Our live prices, charts and volatility come from its data, and we trade there to cover what we sell.{!net.real && " While this app is on a test network, those trades go to Nado's test exchange."}</dd>
           <dt>What does it cost?</dt><dd>The ask includes a fee of 15% to 35% over the model price. It is higher for stocks because they jump more. You see the exact amount before you buy.</dd>
           <dt>What do delta, gamma, vega and theta mean?</dt><dd>Delta is what you gain when the market rises by a dollar. Gamma is how fast delta changes. Vega is what you gain when volatility rises by a point. Theta is what a day of waiting costs.</dd>
