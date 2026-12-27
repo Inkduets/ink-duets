@@ -47,7 +47,7 @@ export function Landing({ state }: { state: State | null }) {
     <div class="landing">
       <header>
         <a class="brand" href="#/"><Seal size={30} class="filled" />Duets</a>
-        <nav aria-label="Main"><a href="#/markets">Markets</a><a href="#/challenges">Challenges</a><a href="#/how">How it works</a></nav>
+        <nav aria-label="Main"><a href="#/markets">Markets</a><a href="#/challenges">Challenges</a><a href="#/agents">Agents</a><a href="#/how">How it works</a></nav>
         <Launch />
       </header>
       <section class="hero">

@@ -204,6 +204,8 @@ main > .paper:last-child { flex: 1; }
 .prose li h2 { margin: 0 0 4px; }
 .prose dt { font-weight: 700; margin-top: 18px; }
 .prose :is(p, dd) { max-width: 66ch; }
+.agents li > :is(.solid, .command) { margin-top: 12px; } .agents .hint { margin-bottom: 28px; } .agents .fine { margin-top: 36px; }
+.command { display: flex; align-items: center; justify-content: space-between; gap: 14px; background: var(--wash); padding: 11px 14px; max-width: 66ch; } .command code { overflow-wrap: anywhere; font: 15px/1.45 ui-monospace, monospace; }
 
 dialog { margin: auto; background: var(--white); color: var(--ink); border: 0; width: min(420px, calc(100vw - 32px)); }
 dialog::backdrop { background: rgb(20 13 11 / 0.7); }

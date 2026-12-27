@@ -6,6 +6,7 @@ Simple up-or-down options on crypto, stocks and gold (23 markets on sale), on In
 - `server/` signs prices, hedges what was sold on Nado, and settles options and bets when they end.
 - `web/` is the site.
 - `engine/` holds the pricing maths and the replay over past Nado prices.
+- `agent/` is the tool that lets someone's own agent trade from its own small wallet, with MCP or commands. It is built into one file, `web/dist/duets-agent.mjs`, and served by the site. Agents start at `web/public/skill.md`.
 - `e2e/` plays the whole app in real browsers on a private copy of the network.
 
 ## Run it

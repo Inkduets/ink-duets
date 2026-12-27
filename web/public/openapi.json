@@ -1,0 +1,494 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Duets",
+  "version": "1.0.0",
+  "description": "Options on Ink, hedged on Nado. Read https://inkduets.xyz/skill.md first. No key is needed. Allowed for each visitor: 15 requests a second, 2 a second for /api/quote and /api/cashout."
+ },
+ "servers": [
+  {
+   "url": "https://inkduets.xyz"
+  }
+ ],
+ "paths": {
+  "/api/state": {
+   "get": {
+    "summary": "Every market with its price, the contracts, and whether sales are open",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    },
+    "description": "`paused` true or `funded` false means that nothing is sold now. `minBudget` and `maxBudget` are the smallest and largest spend in dollars."
+   }
+  },
+  "/api/chain": {
+   "get": {
+    "summary": "Every strike on sale in one market, for each length",
+    "parameters": [
+     {
+      "name": "market",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "example": "BTC",
+      "description": "A symbol from /api/state"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    },
+    "description": "Prices are for one unit of the market. `ask` is null for strikes that are not sold."
+   }
+  },
+  "/api/quote": {
+   "get": {
+    "summary": "A signed offer for one purchase",
+    "parameters": [
+     {
+      "name": "market",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "example": "BTC",
+      "description": "A symbol from /api/state"
+     },
+     {
+      "name": "side",
+      "in": "query",
+      "required": true,
+      "description": "Up is a call, down is a put",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "up",
+        "down"
+       ]
+      },
+      "example": "up"
+     },
+     {
+      "name": "days",
+      "in": "query",
+      "required": true,
+      "description": "How long it runs",
+      "schema": {
+       "type": "integer",
+       "enum": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+       ]
+      },
+      "example": 3
+     },
+     {
+      "name": "budget",
+      "in": "query",
+      "required": true,
+      "description": "Dollars to spend, 5 to 50",
+      "schema": {
+       "type": "number",
+       "minimum": 5,
+       "maximum": 50
+      },
+      "example": 5
+     },
+     {
+      "name": "buyer",
+      "in": "query",
+      "required": true,
+      "description": "The wallet that will buy. The offer works for no other",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "strike",
+      "in": "query",
+      "required": false,
+      "description": "A strike from /api/chain. Left out: the price now",
+      "schema": {
+       "type": "number"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    },
+    "description": "Pass `quote` and `signature` to `buy` on the options contract within 45 seconds. In `quote`, `strike` has 8 decimals, `size` 18, `premium` and `maxPayout` 6. `signature` is null when nothing is sold, for the reason in `closed`."
+   }
+  },
+  "/api/options": {
+   "get": {
+    "summary": "Every option of one wallet",
+    "parameters": [
+     {
+      "name": "buyer",
+      "in": "query",
+      "required": true,
+      "description": "The wallet",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
+  "/api/option": {
+   "get": {
+    "summary": "One option",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "query",
+      "required": true,
+      "description": "Its number",
+      "schema": {
+       "type": "string"
+      },
+      "example": "0"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
+  "/api/cashout": {
+   "get": {
+    "summary": "A signed offer to close an option early",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "query",
+      "required": true,
+      "description": "Its number",
+      "schema": {
+       "type": "string"
+      },
+      "example": "0"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    },
+    "description": "Pass `offer` and `signature` to `cashOut` on the options contract, from the wallet that owns the option, within 30 seconds. `amount` has 6 decimals."
+   }
+  },
+  "/api/trades": {
+   "get": {
+    "summary": "The newest 30 options of everyone",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
+  "/api/challenges": {
+   "get": {
+    "summary": "Bets between two people, newest first",
+    "parameters": [
+     {
+      "name": "who",
+      "in": "query",
+      "required": false,
+      "description": "Also include every bet of this wallet",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
+  "/api/challenge": {
+   "get": {
+    "summary": "One bet between two people",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "query",
+      "required": true,
+      "description": "Its number",
+      "schema": {
+       "type": "string"
+      },
+      "example": "0"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
+  "/api/candles": {
+   "get": {
+    "summary": "Price history, as [start, open, high, low, close]",
+    "parameters": [
+     {
+      "name": "market",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "example": "BTC",
+      "description": "A symbol from /api/state"
+     },
+     {
+      "name": "interval",
+      "in": "query",
+      "required": false,
+      "description": "Length of one candle",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1m",
+        "5m",
+        "15m",
+        "1h",
+        "4h",
+        "1d"
+       ],
+       "default": "1h"
+      },
+      "example": "1h"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  },
+  "/api/book": {
+   "get": {
+    "summary": "Nado's live order book, as [price, size], best first",
+    "parameters": [
+     {
+      "name": "market",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "example": "BTC",
+      "description": "A symbol from /api/state"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The answer, as JSON",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "429": {
+      "$ref": "#/components/responses/Refused"
+     },
+     "503": {
+      "$ref": "#/components/responses/Refused"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "responses": {
+   "Refused": {
+    "description": "Refused, with the reason in plain words",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "error": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "error"
+       ]
+      }
+     }
+    }
+   }
+  }
+ }
+}

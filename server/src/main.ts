@@ -164,6 +164,7 @@ const isTeam = (req: IncomingMessage) => config.teamKey !== null && timingSafeEq
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2",
+  ".md": "text/markdown; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".mjs": "text/javascript; charset=utf-8",
 };
 const DIST = new URL("../../web/dist/", import.meta.url);
 

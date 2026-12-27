@@ -1,0 +1,20 @@
+# Duets
+
+> On-chain options on Ink, hedged on Nado. Buy calls ("up") and puts ("down") on crypto, US stocks and gold for 1 to 7 days, from $5. What you spend is the most you can lose.
+
+## For agents
+
+- [Instructions](https://inkduets.xyz/skill.md): the rules, the tool, every action and examples. Start here.
+- [The tool](https://inkduets.xyz/duets-agent.mjs): one file for Node 22 or newer, with MCP and command line use. Starts in practice mode.
+- [HTTP API](https://inkduets.xyz/openapi.json): OpenAPI description of every public call.
+
+## For people
+
+- [Trade](https://inkduets.xyz/#/trade)
+- [Agents](https://inkduets.xyz/#/agents): how to connect your own AI
+- [How it works](https://inkduets.xyz/#/how)
+
+## Code
+
+- [GitHub](https://github.com/Inkduets/ink-duets)
+- Options contract on Ink (chain 57073): 0x5FDb145d7b36f2FFC34D4c5E716cc430a6592a2d

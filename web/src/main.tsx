@@ -5,6 +5,7 @@ import "@fontsource/zen-kaku-gothic-new/latin-700.css";
 import { Component, render, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { usePoll, type Market, type Option, type State } from "./api.ts";
+import { Agents } from "./agents.tsx";
 import { BetPage } from "./bet.tsx";
 import { ChallengePage, Challenges } from "./challenges.tsx";
 import { price, short, usd } from "./format.ts";
@@ -19,7 +20,7 @@ import { Trade } from "./trade.tsx";
 import { LookSwitch, Move, Seal } from "./ui.tsx";
 import { explain, useAccount, type Account, type Wallet } from "./wallet.ts";
 
-const PAGES: [IconName, string][] = [["trade", "Trade"], ["challenges", "Challenges"], ["portfolio", "Portfolio"], ["history", "History"], ["markets", "Markets"], ["how", "How it works"]];
+const PAGES: [IconName, string][] = [["trade", "Trade"], ["challenges", "Challenges"], ["portfolio", "Portfolio"], ["history", "History"], ["markets", "Markets"], ["agents", "Agents"], ["how", "How it works"]];
 /** Pages that belong to one in the menu. */
 const PARENT: Record<string, string> = { bet: "portfolio", challenge: "challenges" };
 
@@ -120,6 +121,7 @@ function App() {
     : page === "history" ? (simple ? <SimplePortfolio {...own} /> : <History {...own} />)
     : page === "markets" && !simple ? <Markets state={state} />
     : page === "reserve" ? <TeamOnly>{simple ? <SimpleReserve state={state} /> : <Reserve state={state} />}</TeamOnly>
+    : page === "agents" ? <Agents state={state} />
     : page === "how" ? (simple ? <SimpleHow state={state} /> : <HowItWorks state={state} />)
     : simple ? <SimpleTrade {...desk} /> : <Trade {...desk} />;
   const Shell = simple ? SimpleShell : ProShell;

@@ -260,6 +260,50 @@ try {
   await shot(a, "3-cashed-out");
   step(`funded with $1,000, bought VVV, Anthropic and ${zec.market}, closed one early for $${back}`);
 
+  // Someone's agent trades with the tool that the site hands out, from its own wallet.
+  const toolFile = join(tmpdir(), `duets-agent-${process.pid}.mjs`);
+  writeFileSync(toolFile, await (await fetch(`${SITE}/duets-agent.mjs`)).text());
+  const toolEnv = { ...process.env, DUETS_HOME: mkdtempSync(join(tmpdir(), "duets-agent-")), DUETS_TEST: JSON.stringify({ site: `http://127.0.0.1:${PORT}`, rpc: RPC, desk }) };
+  const tool = async (...args: string[]) => (await promisify(execFile)("node", [toolFile, ...args], { encoding: "utf8", env: toolEnv })).stdout;
+  const call = async (name: string, input: object = {}) => JSON.parse(await tool("call", name, JSON.stringify(input)));
+  /** The same with a person at the keyboard who answers. */
+  const atKeyboard = (answer: string, ...args: string[]) => new Promise<string>((done) => {
+    const p = spawn("script", ["-qec", ["node", toolFile, ...args].join(" "), "/dev/null"], { env: toolEnv, stdio: ["pipe", "pipe", "inherit"] });
+    let said = "";
+    p.stdout.on("data", (d) => { if (!said.includes("to go on") && String(d).includes("to go on")) p.stdin.write(`${answer}\n`); said += d; });
+    p.on("close", () => done(said));
+  });
+  const agent = (await tool("setup")).match(/0x\w{40}/)![0] as Address;
+  const wish = { market: "BTC", direction: "up", days: 3, spend: 5 };
+  assert.equal((await call("buy", wish)).practice, true);
+  assert.equal((await get(`options?buyer=${agent}`)).length, 0, "practice never reaches the network");
+  await assert.rejects(tool("real"), /Only a person at the keyboard/);
+  assert.match(await atKeyboard("no", "real"), /Nothing was changed/);
+  assert.match(await atKeyboard("real", "real"), /Real money is on/);
+  await assert.rejects(tool("call", "buy", JSON.stringify(wish)), /not enough/);
+  await store(USD, slotOf("address", agent, dollars), 30_000_000n);
+  await rpc("anvil_setBalance", [agent, toHex(10n ** 17n)]);
+  await assert.rejects(tool("call", "buy", JSON.stringify({ ...wish, spend: 10 })), /limit is \$5 for one bet/);
+  const agreed = (await call("price", wish)).breakEven;
+  await assert.rejects(tool("call", "buy", JSON.stringify({ ...wish, agreedBreakEven: agreed * 0.98 })), /price moved/);
+  const bet = await call("buy", { ...wish, agreedBreakEven: agreed });
+  assert.equal(await balance(agent), 25);
+  await until("the agent's bet", async () => (await call("my_bets")).bets.find((b: any) => b.id === bet.id && b.status === "open"));
+  await assert.rejects(tool("call", "close_bet", JSON.stringify({ id: "0" })), /does not belong/);
+  await assert.rejects(tool("call", "close_bet", JSON.stringify({ id: bet.id, atLeast: 5 })), /less than/);
+  const got = (await call("close_bet", { id: bet.id, atLeast: 3 })).paidOut;
+  assert.equal(cents(await balance(agent)), cents(25 + got));
+  // Two at once can never both slip under the limit: $5 is spent, $15 is left.
+  const many = await Promise.allSettled([1, 2, 3, 4, 5].map(() => tool("call", "buy", JSON.stringify(wish))));
+  assert.ok(many.some((r) => r.status === "fulfilled"));
+  assert.ok((await call("wallet")).spentInLast24Hours <= 20);
+  for (const b of (await until("their bets", async () => { const { bets } = await call("my_bets"); return bets.length === 1 + many.filter((r) => r.status === "fulfilled").length && bets; })).filter((b: any) => b.status === "open")) await call("close_bet", { id: b.id });
+  const mine = person(8).address;
+  assert.match(await atKeyboard("yes", "withdraw", mine), /Sent \$/);
+  assert.equal(await balance(agent), 0);
+  assert.ok((await balance(mine)) > 20);
+  step(`an agent practised, bought with its own wallet, closed for $${got}, kept to its limits and gave the rest back`);
+
   // The owner takes out everything that is free. What is set aside for the two open options has to stay.
   const home = mkdtempSync(join(tmpdir(), "ink-owner-"));
   mkdirSync(join(home, ".ink-duets-owner"));
